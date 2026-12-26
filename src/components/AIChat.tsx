@@ -1,6 +1,13 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useState, useRef, useEffect } from "react"
+import {
+  startDictation,
+  VOICE_UNSUPPORTED,
+  type Dictation,
+  type DictationState,
+  type Recognizer,
+} from "@/lib/dictation"
 import styles from "./AIChat.module.css"
 
 interface Message {
@@ -11,74 +18,50 @@ interface Message {
     goalNotes?: string[]
     relationshipEntries?: Array<{ person: string; note: string }>
   }
-}
-
-interface ISpeechRecognitionResult {
-  readonly length: number
-  readonly isFinal: boolean
-  item(index: number): { transcript: string; confidence: number }
-  [index: number]: { transcript: string; confidence: number }
-}
-
-interface ISpeechRecognitionResultList {
-  readonly length: number
-  item(index: number): ISpeechRecognitionResult
-  [index: number]: ISpeechRecognitionResult
-}
-
-interface ISpeechRecognitionEvent extends Event {
-  readonly resultIndex: number
-  readonly results: ISpeechRecognitionResultList
-}
-
-interface ISpeechRecognition extends EventTarget {
-  continuous: boolean
-  interimResults: boolean
-  lang: string
-  start(): void
-  stop(): void
-  onstart: ((this: ISpeechRecognition, ev: Event) => void) | null
-  onend: ((this: ISpeechRecognition, ev: Event) => void) | null
-  onerror: ((this: ISpeechRecognition, ev: Event) => void) | null
-  onresult: ((this: ISpeechRecognition, ev: ISpeechRecognitionEvent) => void) | null
+  saveFailed?: boolean
 }
 
 declare global {
   interface Window {
-    SpeechRecognition: new () => ISpeechRecognition
-    webkitSpeechRecognition: new () => ISpeechRecognition
+    SpeechRecognition?: new () => Recognizer
+    webkitSpeechRecognition?: new () => Recognizer
   }
+}
+
+const SUBTITLES: Record<DictationState, string> = {
+  idle: "Speak or type — I'll save everything across your journal and goals.",
+  starting: "Allow the microphone if your browser asks…",
+  listening: "Listening… Pause as long as you like, then press stop to check your words.",
+  stopping: "Finishing your last words…",
 }
 
 export default function AIChat({ userName }: { userName: string }) {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState("")
-  const [isListening, setIsListening] = useState(false)
+  const [voice, setVoice] = useState<DictationState>("idle")
   const [isLoading, setIsLoading] = useState(false)
-  const [liveTranscript, setLiveTranscript] = useState("")
-  const [voiceSupported, setVoiceSupported] = useState(false)
+  const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null)
   const [expanded, setExpanded] = useState(false)
 
   const bottomRef = useRef<HTMLDivElement>(null)
-  const recognitionRef = useRef<ISpeechRecognition | null>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const dictationRef = useRef<Dictation | null>(null)
+  const isListening = voice === "listening"
+  const voiceActive = voice !== "idle"
+
+  useEffect(() => () => dictationRef.current?.cancel(), [])
 
   useEffect(() => {
-    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition
-    setVoiceSupported(!!SR)
-  }, [])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" })
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
   }, [messages, isLoading])
 
-  const send = useCallback(async (text: string) => {
-    if (!text.trim() || isLoading) return
-    const userMsg: Message = { role: "user", content: text.trim() }
-    const next = [...messages, userMsg]
+  const send = async () => {
+    const text = input.trim()
+    if (!text || isLoading) return
+    dictationRef.current?.cancel()
+    const next: Message[] = [...messages, { role: "user", content: text }]
     setMessages(next)
     setInput("")
-    setLiveTranscript("")
+    setNotice(null)
     setIsLoading(true)
     setExpanded(true)
 
@@ -88,63 +71,51 @@ export default function AIChat({ userName }: { userName: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: next.map((m) => ({ role: m.role, content: m.content })) }),
       })
-      const data = await res.json()
-      const assistantMsg: Message = {
-        role: "assistant",
-        content: data.reply ?? "Tell me more.",
-        created: data.created,
-      }
-      setMessages((ms) => [...ms, assistantMsg])
+      const data = res.ok && !res.redirected ? await res.json() : null
+      if (!data?.reply) throw new Error("No reply")
+      setMessages([
+        ...next,
+        { role: "assistant", content: data.reply, created: data.created, saveFailed: data.saveFailed },
+      ])
     } catch {
-      setMessages((ms) => [...ms, { role: "assistant", content: "Something went wrong. Please try again." }])
+      // Put the words back so nothing the user said is lost.
+      setMessages(messages)
+      setInput(text)
+      setNotice({
+        text: "Your message didn't get a reply, so it's back in the box. Try again, or reload the page if you may have been signed out.",
+        isError: true,
+      })
     } finally {
       setIsLoading(false)
     }
-  }, [messages, isLoading])
+  }
 
-  const startListening = useCallback(() => {
-    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition
-    if (!SR) return
-
-    const recognition = new SR()
-    recognition.continuous = false
-    recognition.interimResults = true
-    recognition.lang = navigator.language || "en-US"
-    recognitionRef.current = recognition
-
-    recognition.onstart = () => setIsListening(true)
-
-    recognition.onresult = (event: ISpeechRecognitionEvent) => {
-      const transcript = Array.from({ length: event.results.length }, (_, i) => event.results.item(i))
-        .map((r) => r[0].transcript)
-        .join("")
-      setLiveTranscript(transcript)
-      setInput(transcript)
+  const startVoice = () => {
+    const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
+    if (!Recognition) {
+      setNotice({ text: VOICE_UNSUPPORTED, isError: true })
+      return
     }
-
-    recognition.onend = () => {
-      setIsListening(false)
-      const final = recognitionRef.current ? input || liveTranscript : ""
-      // Give a brief moment for state to settle
-      setTimeout(() => {
-        setInput((cur) => { if (cur.trim()) send(cur); return cur })
-      }, 100)
-    }
-
-    recognition.onerror = () => setIsListening(false)
-
-    recognition.start()
-  }, [input, liveTranscript, send])
-
-  const stopListening = useCallback(() => {
-    recognitionRef.current?.stop()
-    setIsListening(false)
-  }, [])
+    setNotice(null)
+    dictationRef.current = startDictation({
+      create: () => new Recognition(),
+      lang: navigator.language || "en-US",
+      initialText: input,
+      continuous: !/Android/i.test(navigator.userAgent),
+      onText: (text) => {
+        setInput(text)
+        setNotice(null)
+      },
+      onState: setVoice,
+      onError: (text) => setNotice({ text, isError: true }),
+      onHint: (text) => setNotice({ text, isError: false }),
+    })
+  }
 
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
-      send(input)
+      send()
     }
   }
 
@@ -165,7 +136,7 @@ export default function AIChat({ userName }: { userName: string }) {
                 : "Continue the conversation"}
             </h2>
             <p className={styles.subtitle}>
-              {isListening ? "Listening…" : "Speak or type — I'll save everything across your journal and goals."}
+              {SUBTITLES[voice]}
             </p>
           </div>
         </div>
@@ -192,6 +163,11 @@ export default function AIChat({ userName }: { userName: string }) {
                     <span className={styles.createdIcon}>◻</span>
                     <span>Journal entry saved: <em>{msg.created.journal.title}</em></span>
                   </div>
+                )}
+                {msg.saveFailed && (
+                  <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
+                    Some of this couldn't be saved. Copy anything important, then try again.
+                  </p>
                 )}
                 {msg.created?.goalNotes?.map((note, j) => (
                   <div key={j} className={styles.createdCard}>
@@ -222,49 +198,50 @@ export default function AIChat({ userName }: { userName: string }) {
 
       {/* Input area */}
       <div className={styles.inputArea}>
-        {/* Live transcript hint */}
-        {isListening && liveTranscript && (
-          <p className={styles.liveTranscript}>{liveTranscript}</p>
+        {notice && (
+          <p className={`${styles.notice} ${notice.isError ? styles.noticeError : ""}`} role={notice.isError ? "alert" : "status"}>
+            {notice.text}
+          </p>
         )}
 
         <div className={styles.inputRow}>
-          {/* Voice button */}
-          {voiceSupported && (
-            <button
-              className={`${styles.micBtn} ${isListening ? styles.micActive : ""}`}
-              onClick={isListening ? stopListening : startListening}
-              title={isListening ? "Stop recording" : "Start voice input"}
-              disabled={isLoading}
-            >
-              {isListening ? (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-              ) : (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                  <line x1="12" y1="19" x2="12" y2="23" />
-                  <line x1="8" y1="23" x2="16" y2="23" />
-                </svg>
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            className={`${styles.micBtn} ${voiceActive ? styles.micActive : ""}`}
+            onClick={() => (voiceActive ? dictationRef.current?.stop() : startVoice())}
+            title={voiceActive ? "Stop voice input" : "Start voice input"}
+            aria-label={voiceActive ? "Stop voice input" : "Start voice input"}
+            disabled={isLoading || voice === "stopping"}
+          >
+            {voiceActive ? (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            ) : (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="23" />
+                <line x1="8" y1="23" x2="16" y2="23" />
+              </svg>
+            )}
+          </button>
 
           <textarea
-            ref={textareaRef}
             className={styles.textarea}
             placeholder={isListening ? "Listening…" : "Describe your day, a thought, a win, a struggle…"}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKey}
             rows={2}
-            disabled={isLoading || isListening}
+            disabled={isLoading}
+            readOnly={voiceActive}
           />
 
           <button
             className={styles.sendBtn}
-            onClick={() => send(input)}
+            aria-label="Send"
+            onClick={send}
             disabled={!input.trim() || isLoading}
           >
             {isLoading ? <div className="spinner" style={{ width: 16, height: 16 }} /> : "→"}

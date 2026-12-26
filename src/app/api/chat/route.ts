@@ -3,31 +3,12 @@ import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { getGoals, upsertJournalEntry, createMilestone, saveChatSession, getMilestones, createRelationshipEntry } from "@/lib/db"
 import { today as todayDate } from "@/lib/dates"
+import { parseAIReply, type AIReply } from "@/lib/chat-reply"
 import { categoryLabel, stringifyTags } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
 interface ChatMessage { role: "user" | "assistant" | "system"; content: string }
-
-interface AIResponse {
-  reply: string
-  shouldSave: boolean
-  journal?: {
-    title: string
-    body: string
-    mood: "amazing" | "good" | "okay" | "low" | "rough"
-    tags: string[]
-  }
-  goalUpdates?: Array<{
-    category: string
-    note: string
-  }>
-  relationshipNotes?: Array<{
-    person: string
-    note: string
-    sentiment: "positive" | "neutral" | "difficult"
-  }>
-}
 
 function buildSystemPrompt(goals: Array<{ title: string; category: string; status: string }>, today: string): string {
   const activeGoals = goals.filter((g) => g.status === "active")
@@ -92,22 +73,22 @@ export async function POST(req: Request) {
   const systemPrompt = buildSystemPrompt(goals, today)
 
   // Call Groq
-  let aiData: AIResponse
+  let aiData: AIReply
   try {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
     const completion = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
+      model: "openai/gpt-oss-120b",
       messages: [
         { role: "system", content: systemPrompt },
         ...messages.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
       ],
       response_format: { type: "json_object" },
       temperature: 0.8,
-      max_tokens: 2048,
+      // Includes the model's own reasoning, so a low limit can cut the JSON short.
+      max_tokens: 8192,
     })
 
-    const raw = completion.choices[0]?.message?.content ?? "{}"
-    aiData = JSON.parse(raw) as AIResponse
+    aiData = parseAIReply(completion.choices[0]?.message?.content)
   } catch (err) {
     console.error("Groq error:", err)
     return NextResponse.json({ error: "AI service unavailable" }, { status: 502 })
@@ -121,6 +102,8 @@ export async function POST(req: Request) {
     goalNotes: [],
     relationshipEntries: [],
   }
+
+  let saveFailed = false
 
   // Auto-create entries if AI says we have enough
   if (aiData.shouldSave) {
@@ -136,6 +119,7 @@ export async function POST(req: Request) {
         created.journal = { date: today, title: aiData.journal.title }
       } catch (e) {
         console.error("Failed to save journal:", e)
+        saveFailed = true
       }
     }
 
@@ -153,6 +137,7 @@ export async function POST(req: Request) {
             created.goalNotes.push(`${categoryLabel(update.category)}: ${update.note}`)
           } catch (e) {
             console.error("Failed to save goal note:", e)
+            saveFailed = true
           }
         }
       }
@@ -172,6 +157,7 @@ export async function POST(req: Request) {
           created.relationshipEntries.push({ person: rel.person, note: rel.note })
         } catch (e) {
           console.error("Failed to save relationship entry:", e)
+          saveFailed = true
         }
       }
     }
@@ -181,12 +167,14 @@ export async function POST(req: Request) {
       await saveChatSession(userId, messages, created)
     } catch (e) {
       console.error("Failed to save session:", e)
+      saveFailed = true
     }
   }
 
   return NextResponse.json({
-    reply: aiData.reply ?? "Tell me more about your day.",
+    reply: aiData.reply,
     created,
+    saveFailed,
     shouldSave: aiData.shouldSave,
   })
 }
