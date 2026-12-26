@@ -7,8 +7,13 @@ export const dynamic = "force-dynamic"
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const body = await req.json()
-  await updateMilestone(params.id, session.user.id, body)
+  const { done, title } = await req.json()
+  if ((done !== undefined && typeof done !== "boolean") || (title !== undefined && typeof title !== "string")) {
+    return NextResponse.json({ error: "Invalid milestone" }, { status: 400 })
+  }
+  if (!(await updateMilestone(params.id, session.user.id, { done, title }))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
   return NextResponse.json({ ok: true })
 }
 

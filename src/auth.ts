@@ -1,25 +1,18 @@
 import NextAuth from "next-auth"
+import Credentials from "next-auth/providers/credentials"
 import { authConfig } from "./auth.config"
-import { upsertUser } from "@/lib/db"
+import { authenticate } from "@/lib/accounts"
+import { clientIp } from "@/lib/rate-limit"
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  callbacks: {
-    ...authConfig.callbacks,
-    async signIn({ user }) {
-      if (!user.id || !user.email) return false
-      try {
-        await upsertUser({
-          id: user.id,
-          email: user.email,
-          name: user.name ?? "",
-          image: user.image ?? "",
-        })
-      } catch (e) {
-        console.error("Failed to upsert user:", e)
-        return false
-      }
-      return true
-    },
-  },
+  providers: [
+    Credentials({
+      credentials: { email: {}, password: {} },
+      authorize: ({ email, password }, request) =>
+        typeof email === "string" && typeof password === "string"
+          ? authenticate(email, password, clientIp(request.headers))
+          : null,
+    }),
+  ],
 })

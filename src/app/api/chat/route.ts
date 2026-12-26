@@ -2,7 +2,8 @@ import { auth } from "@/auth"
 import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { getGoals, upsertJournalEntry, createMilestone, saveChatSession, getMilestones, createRelationshipEntry } from "@/lib/db"
-import { todayISO, categoryLabel, stringifyTags } from "@/lib/utils"
+import { today as todayDate } from "@/lib/dates"
+import { categoryLabel, stringifyTags } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
   if (!messages?.length) return NextResponse.json({ error: "messages required" }, { status: 400 })
 
   const userId = session.user.id
-  const today = todayISO()
+  const today = todayDate()
 
   const goals = await getGoals(userId)
   const systemPrompt = buildSystemPrompt(goals, today)
@@ -144,7 +145,7 @@ export async function POST(req: Request) {
         const matchingGoal = goals.find((g) => g.category === update.category && g.status === "active")
         if (matchingGoal) {
           try {
-            const existingMs = await getMilestones(matchingGoal.id)
+            const existingMs = await getMilestones(userId, matchingGoal.id)
             await createMilestone(matchingGoal.id, userId, {
               title: `📝 ${today}: ${update.note}`,
               order_idx: existingMs.length,

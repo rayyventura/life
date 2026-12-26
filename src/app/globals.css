@@ -334,3 +334,46 @@ h1, h2, h3, h4 {
   .main-content { padding: 1.5rem 1.25rem; }
   .page-title { font-size: 1.6rem; }
 }
+
+/* ── Feedback ── */
+.form-error { color: var(--rose); font-size: 0.85rem; }
+.hint { color: var(--bone-dim); font-size: 0.78rem; }
+
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ── Simple record pages ── */
+.record-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1.5rem;
+}
+.record-form .wide { grid-column: 1 / -1; }
+.record-form .btn { justify-self: start; }
+.record-form .textarea { min-height: 72px; }
+.record-list { display: flex; flex-direction: column; gap: 0.75rem; list-style: none; }
+.record-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.record-main { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+.record-title { font-size: 1.1rem; }
+.record-text { color: var(--bone-muted); font-size: 0.88rem; white-space: pre-line; margin-top: 0.4rem; }
+.record-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+.section-title { font-size: 1.2rem; margin: 2rem 0 0.9rem; }
+
+.day-toggle {
+  width: 44px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--ink-border);
+  border-radius: var(--r-sm);
+  color: var(--bone-dim);
+  font-size: 0.7rem;
+  transition: var(--t);
+}
+.day-toggle:hover { border-color: var(--sage); }
+.day-toggle strong { font-size: 0.95rem; font-weight: 500; }
+.day-toggle[aria-pressed="true"] { background: var(--sage-glow); border-color: var(--sage); color: var(--sage-bright); }

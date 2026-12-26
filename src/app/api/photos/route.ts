@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
-import { getPhotos, deletePhoto } from "@/lib/db"
+import { getPhoto, getPhotos, deletePhoto } from "@/lib/db"
+import { removePhotoFiles } from "@/lib/photo-store"
 
 export const dynamic = "force-dynamic"
 
@@ -19,6 +20,8 @@ export async function DELETE(req: Request) {
   const { searchParams } = new URL(req.url)
   const id = searchParams.get("id")
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 })
+  const photo = await getPhoto(session.user.id, id)
   await deletePhoto(session.user.id, id)
+  if (photo) await removePhotoFiles([photo.url])
   return NextResponse.json({ ok: true })
 }

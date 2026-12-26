@@ -33,7 +33,8 @@ export default function Gallery({ photos }: { photos: GalleryPhoto[] }) {
             <button className="modal-close" onClick={() => setLightbox(null)} style={{ position: "absolute", top: "1rem", right: "1rem" }}>×</button>
             <div className={styles.lightboxImg}>
               <Image
-                src={lightbox.url}
+                unoptimized
+                src={`/api/photos/${lightbox.id}/file`}
                 alt={lightbox.caption ?? "Memory"}
                 fill
                 style={{ objectFit: "contain" }}
@@ -62,7 +63,8 @@ export default function Gallery({ photos }: { photos: GalleryPhoto[] }) {
           >
             <div className={styles.imgWrap}>
               <Image
-                src={photo.url}
+                unoptimized
+                src={`/api/photos/${photo.id}/file`}
                 alt={photo.caption ?? "Memory"}
                 fill
                 sizes="(max-width: 600px) 50vw, 25vw"

@@ -1,5 +1,8 @@
 import { randomBytes } from "crypto"
 
+export const GOAL_CATEGORIES = ["career", "health", "finance", "relationships", "growth", "learning", "creative"] as const
+export const GOAL_STATUSES = ["active", "completed", "paused"] as const
+
 export function generateId(): string {
   return randomBytes(12).toString("hex")
 }

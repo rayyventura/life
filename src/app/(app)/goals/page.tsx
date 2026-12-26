@@ -7,7 +7,7 @@ export default async function GoalsPage() {
   const userId = session!.user.id
   const goals = await getGoals(userId)
   const goalsWithMilestones = await Promise.all(
-    goals.map(async (g) => ({ ...g, milestones: await getMilestones(g.id) }))
+    goals.map(async (g) => ({ ...g, milestones: await getMilestones(userId, g.id) }))
   )
 
   return (
