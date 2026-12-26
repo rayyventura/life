@@ -6,8 +6,6 @@ import { todayISO, categoryLabel, stringifyTags } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
-
 interface ChatMessage { role: "user" | "assistant" | "system"; content: string }
 
 interface AIResponse {
@@ -95,6 +93,7 @@ export async function POST(req: Request) {
   // Call Groq
   let aiData: AIResponse
   try {
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
     const completion = await groq.chat.completions.create({
       model: "llama-3.3-70b-versatile",
       messages: [

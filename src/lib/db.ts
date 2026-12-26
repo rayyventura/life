@@ -1,10 +1,18 @@
-import { createClient, type InValue } from "@libsql/client"
+import { createClient, type Client, type InStatement, type InValue } from "@libsql/client"
 import { generateId } from "./utils"
 
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL!,
-  authToken: process.env.TURSO_AUTH_TOKEN,
-})
+// Connect on first use, so building the app needs no database settings.
+let client: Client | undefined
+
+const db = {
+  execute(stmt: InStatement) {
+    client ??= createClient({
+      url: process.env.TURSO_DATABASE_URL!,
+      authToken: process.env.TURSO_AUTH_TOKEN,
+    })
+    return client.execute(stmt)
+  },
+}
 
 let initialized = false
 
