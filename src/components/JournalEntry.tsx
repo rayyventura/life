@@ -30,6 +30,7 @@ export default function JournalEntryEditor({ date, initialEntry, initialPhotos }
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState("")
   const [entryId, setEntryId] = useState(initialEntry?.id ?? "")
 
   const save = useCallback(async () => {
@@ -64,12 +65,14 @@ export default function JournalEntryEditor({ date, initialEntry, initialPhotos }
 
   const uploadPhoto = async (file: File) => {
     setUploading(true)
+    setUploadError("")
     const fd = new FormData()
     fd.append("file", file)
     if (entryId) fd.append("entry_id", entryId)
     const res = await fetch("/api/upload", { method: "POST", body: fd })
-    const { photo } = await res.json()
+    const { photo, error } = await res.json().catch(() => ({ error: undefined }))
     if (photo) setPhotos((ps) => [...ps, photo])
+    else setUploadError(error ?? "The photo couldn't be uploaded.")
     setUploading(false)
   }
 
@@ -155,12 +158,15 @@ export default function JournalEntryEditor({ date, initialEntry, initialPhotos }
           </label>
         </div>
 
+        {uploadError && <p role="alert" className="form-error">{uploadError}</p>}
+
         {photos.length > 0 && (
           <div className={styles.photoGrid}>
             {photos.map((photo) => (
               <div key={photo.id} className={styles.photoWrap}>
                 <Image
-                  src={photo.url}
+                  unoptimized
+                  src={`/api/photos/${photo.id}/file`}
                   alt={photo.caption ?? "Memory"}
                   width={200}
                   height={150}

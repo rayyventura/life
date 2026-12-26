@@ -1,7 +1,7 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
 import { getRelationshipEntries, createRelationshipEntry } from "@/lib/db"
-import { todayISO } from "@/lib/utils"
+import { today } from "@/lib/dates"
 
 export const dynamic = "force-dynamic"
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   }
 
   const entry = await createRelationshipEntry(session.user.id, {
-    date: body.date ?? todayISO(),
+    date: body.date ?? today(),
     person: body.person.trim(),
     note: body.note.trim(),
     sentiment: body.sentiment,

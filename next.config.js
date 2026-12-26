@@ -1,11 +1,24 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: '*.public.blob.vercel-storage.com' },
-      { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
-      { protocol: 'https', hostname: 'googleusercontent.com' },
-    ],
+  poweredByHeader: false,
+  async rewrites() {
+    return [
+      { source: '/mcp', destination: '/api/mcp' },
+      { source: '/.well-known/oauth-authorization-server/:path*', destination: '/api/oauth/metadata' },
+      { source: '/.well-known/oauth-protected-resource/:path*', destination: '/api/oauth/resource' },
+    ]
+  },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ]
   },
 }
 

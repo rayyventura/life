@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
-import { getJournalEntry, upsertJournalEntry, deleteJournalEntry, getJournalEntryByDate } from "@/lib/db"
+import { getJournalEntry, upsertJournalEntry, deleteJournalEntry, getJournalEntryByDate, getPhotos } from "@/lib/db"
+import { removePhotoFiles } from "@/lib/photo-store"
 import { stringifyTags } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
@@ -35,6 +36,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const photos = await getPhotos(session.user.id, params.id)
   await deleteJournalEntry(session.user.id, params.id)
+  await removePhotoFiles(photos.map((p) => p.url))
   return NextResponse.json({ ok: true })
 }

@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { getChatSessions, getJournalEntries, getRelationshipEntries } from "@/lib/db"
 import { formatDate, parseTags, moodEmoji } from "@/lib/utils"
+import PrintButton from "@/components/PrintButton"
 import styles from "./insights.module.css"
 
 export default async function InsightsPage() {
@@ -20,12 +21,7 @@ export default async function InsightsPage() {
           <h1 className={styles.pageTitle}>Your Story</h1>
           <p className={styles.pageSub}>All conversations and entries — your life, in words.</p>
         </div>
-        <button
-          className={styles.printBtn}
-          onClick={() => typeof window !== "undefined" && window.print()}
-        >
-          ⎙ Print
-        </button>
+        <PrintButton className={styles.printBtn} />
       </div>
 
       {/* Journal entries timeline */}

@@ -12,11 +12,15 @@ interface SidebarProps {
 const NAV = [
   { href: "/", label: "Dashboard", icon: "◈" },
   { href: "/goals", label: "Goals", icon: "◎" },
+  { href: "/habits", label: "Habits", icon: "◐" },
   { href: "/journal", label: "Journal", icon: "◻" },
+  { href: "/learning", label: "Learning", icon: "▤" },
+  { href: "/achievements", label: "Achievements", icon: "★" },
   { href: "/mindmap", label: "Mind Map", icon: "◉" },
   { href: "/gallery", label: "Gallery", icon: "▣" },
   { href: "/search", label: "Search", icon: "◇" },
   { href: "/insights", label: "Insights", icon: "✦" },
+  { href: "/settings", label: "Settings", icon: "⚙" },
 ]
 
 export default function Sidebar({ user }: SidebarProps) {

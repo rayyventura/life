@@ -1,10 +1,22 @@
-import { createClient, type InValue } from "@libsql/client"
+import { createClient, type Client, type InStatement, type InValue } from "@libsql/client"
 import { generateId } from "./utils"
 
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL!,
-  authToken: process.env.TURSO_AUTH_TOKEN,
-})
+// Connect on first use, so building the app needs no database settings.
+let client: Client | undefined
+
+function connect(): Client {
+  client ??= createClient({
+    url: process.env.TURSO_DATABASE_URL!,
+    authToken: process.env.TURSO_AUTH_TOKEN,
+  })
+  return client
+}
+
+export const db = {
+  execute: (stmt: InStatement) => connect().execute(stmt),
+  /** Runs every statement in one transaction. */
+  batch: (stmts: InStatement[]) => connect().batch(stmts, "write"),
+}
 
 let initialized = false
 
@@ -88,19 +100,93 @@ export async function ensureSchema() {
     FOREIGN KEY (user_id) REFERENCES users(id)
   )`)
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_rel_user_date ON relationship_entries(user_id, date)`)
+  await db.batch(FEATURE_SCHEMA)
   initialized = true
 }
 
-// --- Users ---
-export async function upsertUser(user: { id: string; email: string; name: string; image: string }) {
-  await ensureSchema()
-  await db.execute({
-    sql: `INSERT INTO users (id, email, name, image) VALUES (?, ?, ?, ?)
-          ON CONFLICT(email) DO UPDATE SET name = excluded.name, image = excluded.image`,
-    args: [user.id, user.email, user.name, user.image],
-  })
-}
+const FEATURE_SCHEMA = [
+  // Accounts. Only password hashes are stored.
+  `CREATE TABLE IF NOT EXISTS credentials (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    password_hash TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    resets_at INTEGER NOT NULL
+  )`,
+  // Connected AI apps. Only token hashes are stored. Times are in milliseconds.
+  `CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT,
+    redirect_uris TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_tokens (
+    token_hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    last_used_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id)`,
+  // Habits
+  `CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    times_per_week INTEGER NOT NULL DEFAULT 7,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS habit_logs (
+    habit_id TEXT NOT NULL REFERENCES habits(id),
+    user_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    PRIMARY KEY (habit_id, date)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_habit_logs_user ON habit_logs(user_id, date)`,
+  // Learning and achievements
+  `CREATE TABLE IF NOT EXISTS learning_items (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    notes TEXT,
+    completed_on TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_learning_user ON learning_items(user_id)`,
+  `CREATE TABLE IF NOT EXISTS achievements (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    story TEXT,
+    impact TEXT,
+    skills TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_achievements_user ON achievements(user_id, date)`,
+]
 
+// --- Users ---
 export async function getUserByEmail(email: string) {
   await ensureSchema()
   const result = await db.execute({ sql: `SELECT * FROM users WHERE email = ?`, args: [email] })
@@ -151,28 +237,26 @@ export async function createGoal(
   return (await getGoal(userId, id))!
 }
 
-export async function updateGoal(
-  userId: string,
-  goalId: string,
-  data: Partial<{ title: string; description: string; category: string; status: string; target_date: string }>
-): Promise<void> {
+const GOAL_FIELDS = ["title", "description", "category", "status", "target_date"] as const
+export type GoalUpdate = Partial<Record<(typeof GOAL_FIELDS)[number], string | null>>
+
+export async function updateGoal(userId: string, goalId: string, data: GoalUpdate): Promise<void> {
   await ensureSchema()
-  const fields = Object.entries(data)
-    .filter(([, v]) => v !== undefined)
-    .map(([k]) => `${k} = ?`)
-    .join(", ")
-  const values = Object.values(data).filter((v): v is string => v !== undefined)
-  if (!fields) return
+  const fields = GOAL_FIELDS.filter((f) => data[f] !== undefined)
+  if (!fields.length) return
   await db.execute({
-    sql: `UPDATE goals SET ${fields}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-    args: [...values, goalId, userId],
+    sql: `UPDATE goals SET ${fields.map((f) => `${f} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
+    args: [...fields.map((f) => data[f] as string | null), goalId, userId],
   })
 }
 
 export async function deleteGoal(userId: string, goalId: string): Promise<void> {
   await ensureSchema()
-  await db.execute({ sql: `DELETE FROM milestones WHERE goal_id = ?`, args: [goalId] })
-  await db.execute({ sql: `DELETE FROM goals WHERE id = ? AND user_id = ?`, args: [goalId, userId] })
+  if (!(await getGoal(userId, goalId))) return
+  await db.batch([
+    { sql: `DELETE FROM milestones WHERE goal_id = ?`, args: [goalId] },
+    { sql: `DELETE FROM goals WHERE id = ? AND user_id = ?`, args: [goalId, userId] },
+  ])
 }
 
 // --- Milestones ---
@@ -186,11 +270,11 @@ export interface Milestone {
   completed_at: string | null
 }
 
-export async function getMilestones(goalId: string): Promise<Milestone[]> {
+export async function getMilestones(userId: string, goalId: string): Promise<Milestone[]> {
   await ensureSchema()
   const result = await db.execute({
-    sql: `SELECT * FROM milestones WHERE goal_id = ? ORDER BY order_idx ASC`,
-    args: [goalId],
+    sql: `SELECT * FROM milestones WHERE goal_id = ? AND user_id = ? ORDER BY order_idx ASC`,
+    args: [goalId, userId],
   })
   return result.rows as unknown as Milestone[]
 }
@@ -199,8 +283,9 @@ export async function createMilestone(
   goalId: string,
   userId: string,
   data: { title: string; order_idx?: number }
-): Promise<Milestone> {
+): Promise<Milestone | null> {
   await ensureSchema()
+  if (!(await getGoal(userId, goalId))) return null
   const id = generateId()
   await db.execute({
     sql: `INSERT INTO milestones (id, goal_id, user_id, title, order_idx) VALUES (?, ?, ?, ?, ?)`,
@@ -210,24 +295,23 @@ export async function createMilestone(
   return result.rows[0] as unknown as Milestone
 }
 
+/** Returns false if the milestone isn't this person's. */
 export async function updateMilestone(
   milestoneId: string,
   userId: string,
   data: { done?: boolean; title?: string }
-): Promise<void> {
+): Promise<boolean> {
   await ensureSchema()
-  if (data.done !== undefined) {
-    await db.execute({
-      sql: `UPDATE milestones SET done = ?, completed_at = ? WHERE id = ? AND user_id = ?`,
-      args: [data.done ? 1 : 0, data.done ? new Date().toISOString() : null, milestoneId, userId],
-    })
-  }
-  if (data.title !== undefined) {
-    await db.execute({
-      sql: `UPDATE milestones SET title = ? WHERE id = ? AND user_id = ?`,
-      args: [data.title, milestoneId, userId],
-    })
-  }
+  const done = data.done === undefined ? null : data.done ? 1 : 0
+  const result = await db.execute({
+    sql: `UPDATE milestones SET
+            completed_at = CASE WHEN ? IS NULL THEN completed_at WHEN ? = 1 THEN ? ELSE NULL END,
+            done = COALESCE(?, done),
+            title = COALESCE(?, title)
+          WHERE id = ? AND user_id = ?`,
+    args: [done, done, new Date().toISOString(), done, data.title ?? null, milestoneId, userId],
+  })
+  return result.rowsAffected > 0
 }
 
 export async function deleteMilestone(milestoneId: string, userId: string): Promise<void> {
@@ -313,8 +397,10 @@ export async function upsertJournalEntry(
 
 export async function deleteJournalEntry(userId: string, entryId: string): Promise<void> {
   await ensureSchema()
-  await db.execute({ sql: `DELETE FROM photos WHERE entry_id = ?`, args: [entryId] })
-  await db.execute({ sql: `DELETE FROM journal_entries WHERE id = ? AND user_id = ?`, args: [entryId, userId] })
+  await db.batch([
+    { sql: `DELETE FROM photos WHERE entry_id = ? AND user_id = ?`, args: [entryId, userId] },
+    { sql: `DELETE FROM journal_entries WHERE id = ? AND user_id = ?`, args: [entryId, userId] },
+  ])
 }
 
 export async function getEntryDatesForMonth(userId: string, year: number, month: number): Promise<string[]> {
@@ -353,6 +439,12 @@ export async function getPhotos(userId: string, entryId?: string): Promise<Photo
     args: [userId],
   })
   return result.rows as unknown as Photo[]
+}
+
+export async function getPhoto(userId: string, photoId: string): Promise<Photo | null> {
+  await ensureSchema()
+  const result = await db.execute({ sql: `SELECT * FROM photos WHERE id = ? AND user_id = ?`, args: [photoId, userId] })
+  return (result.rows[0] as unknown as Photo) ?? null
 }
 
 export async function createPhoto(

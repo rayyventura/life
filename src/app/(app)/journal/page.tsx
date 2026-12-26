@@ -3,7 +3,8 @@ import { getEntryDatesForMonth } from "@/lib/db"
 import JournalCalendar from "@/components/JournalCalendar"
 import { getJournalEntries } from "@/lib/db"
 import Link from "next/link"
-import { formatDateShort, moodEmoji, todayISO } from "@/lib/utils"
+import { formatDateShort, moodEmoji } from "@/lib/utils"
+import { today as todayDate } from "@/lib/dates"
 import styles from "./journal.module.css"
 
 export default async function JournalPage() {
@@ -15,7 +16,7 @@ export default async function JournalPage() {
     getJournalEntries(userId, { limit: 10 }),
   ])
 
-  const today = todayISO()
+  const today = todayDate()
 
   return (
     <div>
