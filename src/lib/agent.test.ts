@@ -32,7 +32,7 @@ const talk = (complete: Complete, options: Partial<Parameters<typeof runAgent>[0
 
 it("files several parts of one message", async () => {
   const { complete } = model(
-    use(["write_journal", { date: "2026-01-14", body: "Ran 5k" }], ["create_goal", { title: "Run 10k", category: "health" }]),
+    use(["write_journal", { date: "2026-01-14", title: "Ran 5k", body: "Ran 5k" }], ["create_goal", { title: "Run 10k", category: "health" }]),
     say("Nice run!")
   )
   const { reply, actions } = await talk(complete)

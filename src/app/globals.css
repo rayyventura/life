@@ -358,6 +358,7 @@ h1, h2, h3, h4 {
 .record-title { font-size: 1.1rem; }
 .record-text { color: var(--bone-muted); font-size: 0.88rem; white-space: pre-line; margin-top: 0.4rem; }
 .record-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+:target { border-color: var(--gold) !important; scroll-margin-top: 2rem; }
 .section-title { font-size: 1.2rem; margin: 2rem 0 0.9rem; }
 
 .day-toggle {

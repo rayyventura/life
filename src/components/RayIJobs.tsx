@@ -17,7 +17,7 @@ export default function RayIJobs({ requests }: { requests: RayIRequest[] }) {
       <h2 className="section-title">Ray-I</h2>
       <ul className="record-list">
         {requests.map((r) => (
-          <li key={r.id} className="card record-row">
+          <li key={r.id} id={r.id} className="card record-row">
             <div className="record-main">
               <p className="hint">{LABELS[r.status]}</p>
               <p className="record-text">{r.request}</p>

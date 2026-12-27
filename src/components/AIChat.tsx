@@ -27,6 +27,9 @@ declare global {
   }
 }
 
+/** Remembers the open conversation in this tab, so following a link doesn't lose it. */
+const CONVERSATION_KEY = "life:conversation"
+
 const SUBTITLES: Record<DictationState, string> = {
   idle: "Tell me what you did, what you want, or how you feel. I'll file it where it belongs.",
   starting: "Allow the microphone if your browser asks…",
@@ -51,6 +54,21 @@ export default function AIChat({ userName }: { userName: string }) {
   const voiceActive = voice !== "idle"
 
   useEffect(() => () => dictationRef.current?.cancel(), [])
+
+  useEffect(() => {
+    const id = sessionStorage.getItem(CONVERSATION_KEY)
+    if (!id) return
+    fetch(`/api/chat?id=${encodeURIComponent(id)}`)
+      .then((r) => r.json())
+      .then((data: { messages?: Message[] }) => {
+        // Leave it if a new conversation was started while this one was loading.
+        if (!data.messages?.length || conversationId.current) return
+        conversationId.current = id
+        setMessages(data.messages)
+        setExpanded(true)
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
@@ -88,6 +106,7 @@ export default function AIChat({ userName }: { userName: string }) {
     setIsLoading(true)
     setExpanded(true)
     conversationId.current ??= crypto.randomUUID()
+    sessionStorage.setItem(CONVERSATION_KEY, conversationId.current)
 
     let problem = "Your message didn't get a reply, so it's back in the box. Try again, or reload the page if you may have been signed out."
     try {
@@ -187,7 +206,10 @@ export default function AIChat({ userName }: { userName: string }) {
                 <p className={styles.msgText}>{msg.content}</p>
                 {msg.actions?.map((action) => (
                   <div key={action.id} className={styles.createdCard} data-undone={!!action.undone}>
-                    <span className={styles.createdText}>{action.label}: <em>{action.text}</em></span>
+                    <span className={styles.createdText}>
+                      {action.label}:{" "}
+                      {action.href && !action.undone ? <a href={action.href}>{action.text || "Open"}</a> : <em>{action.text}</em>}
+                    </span>
                     {action.undone ? (
                       <span>Undone</span>
                     ) : (
@@ -279,7 +301,7 @@ export default function AIChat({ userName }: { userName: string }) {
           <div className={styles.sessionActions}>
             <button
               className={styles.clearBtn}
-              onClick={() => { conversationId.current = null; setMessages([]); setExpanded(false) }}
+              onClick={() => { conversationId.current = null; sessionStorage.removeItem(CONVERSATION_KEY); setMessages([]); setExpanded(false) }}
               disabled={isLoading}
             >
               Start new session

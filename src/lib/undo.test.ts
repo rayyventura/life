@@ -30,13 +30,13 @@ it("undoes a new record, once, and only for its owner", async () => {
 
 it("puts a journal entry back as it was", async () => {
   await data.upsertJournalEntry("ana", DAY, { body: "Mine", mood: "good" })
-  const { receipt } = await save("write_journal", { date: DAY, body: "Misheard", mood: "low" })
+  const { receipt } = await save("write_journal", { date: DAY, title: "Misheard", body: "Misheard", mood: "low" })
   await undoAction("ana", receipt!.id)
   expect(await data.getJournalEntryByDate("ana", DAY)).toMatchObject({ body: "Mine", mood: "good" })
 })
 
 it("won't undo over a later change", async () => {
-  const { receipt } = await save("write_journal", { date: "2026-01-15", body: "First" })
+  const { receipt } = await save("write_journal", { date: "2026-01-15", title: "First", body: "First" })
   await data.upsertJournalEntry("ana", "2026-01-15", { body: "Edited by hand" })
   expect(await undoAction("ana", receipt!.id)).toMatchObject({ ok: false })
   expect(await data.getJournalEntryByDate("ana", "2026-01-15")).toMatchObject({ body: "Edited by hand" })
@@ -49,7 +49,7 @@ it("won't remove a record that something was added to", async () => {
   await undoAction("ana", step.receipt!.id)
   expect(await undoAction("ana", goal.receipt!.id)).toEqual({ ok: true })
 
-  const entry = await save("write_journal", { date: "2026-01-16", body: "Beach" })
+  const entry = await save("write_journal", { date: "2026-01-16", title: "Beach", body: "Beach" })
   const { id } = (await data.getJournalEntryByDate("ana", "2026-01-16"))!
   await data.createPhoto("ana", { url: "https://x.example/p.jpg", entry_id: id })
   expect(await undoAction("ana", entry.receipt!.id)).toMatchObject({ ok: false })
@@ -82,4 +82,28 @@ it("keeps pages to their owner, and replaces only the version that was read", as
 
   await undoAction("ana", receipt!.id)
   expect(await getPage("ana", "people/sam")).toMatchObject({ body: "Likes tea" })
+})
+
+it("links each receipt to where the record is shown", async () => {
+  const href = async (tool: string, args: Record<string, unknown>) => (await save(tool, args)).receipt!.href
+  const goal = await save("create_goal", { title: "Draw", category: "creative" })
+  expect(goal.receipt!.href).toBe(`/goals#${goal.result.id}`)
+  expect(await href("add_milestone", { goal_id: goal.result.id, title: "Sketch" })).toBe(`/goals#${goal.result.id}`)
+  expect(await href("write_journal", { date: "2026-01-20", title: "Sketching", body: "Drew" })).toBe("/journal/2026-01-20")
+  expect(await href("write_page", { path: "creative/art", title: "Art", description: "Art", body: "Ink" })).toBe("/knowledge/creative/art")
+  const habit = await save("create_habit", { name: "Draw" })
+  expect(await href("log_habit", { habit_id: habit.result.id, date: DAY })).toBe(`/habits#${habit.result.id}`)
+})
+
+it("titles a journal entry from what was said, and keeps the title when none is given", async () => {
+  const date = "2026-01-21"
+  const title = async () => (await data.getJournalEntryByDate("ana", date))!.title
+  await expect(save("write_journal", { date, body: "Walked" })).rejects.toThrow("title is required")
+  await save("write_journal", { date, body: "Walked", title: "A calm walk" })
+  await save("write_journal", { date, body: "Slept", title: "Ignored" })
+  expect(await title()).toBe("A calm walk")
+  const { receipt } = await save("write_journal", { date, body: "Cooked", title: "A calm walk and dinner", replace_title: true })
+  expect(await title()).toBe("A calm walk and dinner")
+  await undoAction("ana", receipt!.id)
+  expect(await title()).toBe("A calm walk")
 })

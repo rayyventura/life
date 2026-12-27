@@ -53,6 +53,21 @@ function groqComplete(): Complete {
   }
 }
 
+/** Brings a conversation back after the page was left or reloaded. */
+export async function GET(req: Request) {
+  const session = await auth()
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const id = new URL(req.url).searchParams.get("id") ?? ""
+  const saved = await getChatSession(session.user.id, id)
+  if (!saved) return NextResponse.json({ messages: [] })
+  const undone = await undoneActions(session.user.id, id)
+  const messages = (JSON.parse(saved.messages) as ChatMessage[]).map((m) => ({
+    ...m,
+    actions: m.actions?.map((a) => ({ ...a, undone: undone.has(a.id) })),
+  }))
+  return NextResponse.json({ messages })
+}
+
 export async function POST(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

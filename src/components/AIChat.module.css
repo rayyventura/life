@@ -146,6 +146,7 @@
 }
 
 .createdText { flex: 1; overflow-wrap: anywhere; }
+.createdText a { color: inherit; font-style: italic; text-decoration: underline; }
 .createdCard[data-undone="true"] { opacity: 0.6; }
 .createdCard[data-undone="true"] .createdText { text-decoration: line-through; }
 
