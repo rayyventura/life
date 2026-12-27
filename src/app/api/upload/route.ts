@@ -1,7 +1,8 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
 import { createPhoto, getGoal, getJournalEntry } from "@/lib/db"
-import { MAX_PHOTO_BYTES, isPhotoType, photoStorageReady, storePhoto } from "@/lib/photo-store"
+import { MAX_FILE_BYTES } from "@/lib/file-types"
+import { isPhotoType, photoStorageReady, storePhoto } from "@/lib/photo-store"
 
 export const dynamic = "force-dynamic"
 
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   const file = formData.get("file")
   if (!(file instanceof File)) return refuse("No file provided", 400)
   if (!isPhotoType(file.type)) return refuse("Use a JPEG, PNG, WebP, GIF, AVIF or HEIC image.", 400)
-  if (file.size > MAX_PHOTO_BYTES) return refuse("Photos can be up to 4 MB.", 413)
+  if (file.size > MAX_FILE_BYTES) return refuse("Photos can be up to 4 MB.", 413)
 
   const entry_id = text("entry_id")
   const goal_id = text("goal_id")

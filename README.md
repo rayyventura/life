@@ -6,6 +6,8 @@ One private place for goals, journal, relationships, habits, learning, achieveme
 
 Say or type what you did, what you want or how you feel. An AI model on Groq splits it up and saves each part with the same tools the MCP server offers. Each change is listed under the reply with an **Undo** button. The **+** at the top right is for adding something by hand.
 
+Add photos and documents with the paperclip, or paste or drop them in: up to 5 at a time, 4 MB each, as JPEG, PNG, WebP, GIF, PDF, Word (.docx), text, Markdown or CSV. The originals are kept in private storage and shown under **Gallery**, with what they were filed under. The text in a document is sent to Groq with your message, and photos go to `qwen/qwen3.8-27b` there, because the chat's model can't see images. Only about the first 12,000 characters are read. Scanned PDFs are kept but can't be read yet. Ray-I can't be asked for anything in a conversation with files, so words in a file can't send it a job.
+
 **Knowledge** holds lasting facts as pages: one topic each, with an index of one-sentence descriptions. The model reads the index first and opens only the pages it needs. A page can only be replaced by someone who has read its latest version, so nothing is written over unseen.
 
 The chat uses `openai/gpt-oss-120b`. Groq limits tokens per minute and requests per day, and one message takes a few requests. If you reach a limit, the chat says so and puts your message back in the box.

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { addDays, isValidDate, today } from "@/lib/dates"
+import { deleteFile } from "@/lib/files"
 import { LEARNING_STATUSES, deleteAchievement, deleteLearningItem, updateLearningItem, type LearningStatus } from "@/lib/growth"
 import { archiveHabit, setHabitDone } from "@/lib/habits"
 import { TOOLS, ToolError } from "@/lib/mcp/tools"
@@ -96,6 +97,11 @@ export async function removeLearning(form: FormData) {
 export async function removeAchievement(form: FormData) {
   await deleteAchievement(await requireUserId(), field(form, "id"))
   revalidatePath("/achievements")
+}
+
+export async function removeDocument(form: FormData) {
+  await deleteFile(await requireUserId(), field(form, "id"))
+  revalidatePath("/gallery")
 }
 
 export async function disconnectApp(form: FormData) {

@@ -81,7 +81,7 @@ export default async function InsightsPage() {
           <h2 className={styles.sectionTitle}>Conversations</h2>
           <div className={styles.timeline}>
             {sessions.map((s) => {
-              let msgs: Array<{ role: string; content: string }> = []
+              let msgs: Array<{ role: string; content: string; attachments?: Array<{ name: string }> }> = []
               let created: { journal?: { title: string }; goalNotes?: string[] } | null = null
               try { msgs = JSON.parse(s.messages) } catch { /* ignore */ }
               try { if (s.entries_created) created = JSON.parse(s.entries_created) } catch { /* ignore */ }
@@ -96,7 +96,10 @@ export default async function InsightsPage() {
                     {msgs.map((m, i) => (
                       <div key={i} className={`${styles.chatLine} ${m.role === "user" ? styles.chatUser : styles.chatAi}`}>
                         <span className={styles.chatRole}>{m.role === "user" ? "You" : "life."}</span>
-                        <p className={styles.chatText}>{m.content}</p>
+                        <div>
+                          {m.content && <p className={styles.chatText}>{m.content}</p>}
+                          {!!m.attachments?.length && <p className="hint">Attached: {m.attachments.map((a) => a.name).join(", ")}</p>}
+                        </div>
                       </div>
                     ))}
                   </div>

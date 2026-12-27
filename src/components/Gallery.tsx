@@ -3,6 +3,7 @@
 import { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import styles from "./Gallery.module.css"
 import { formatDateShort } from "@/lib/utils"
 import type { Photo } from "@/lib/db"
@@ -14,12 +15,21 @@ interface GalleryPhoto extends Photo {
 
 export default function Gallery({ photos }: { photos: GalleryPhoto[] }) {
   const [lightbox, setLightbox] = useState<GalleryPhoto | null>(null)
+  const router = useRouter()
+
+  const remove = async (id: string) => {
+    if (!window.confirm("Delete this photo? This can't be undone.")) return
+    const res = await fetch(`/api/photos?id=${id}`, { method: "DELETE" }).catch(() => null)
+    if (!res?.ok) return window.alert("The photo couldn't be deleted. Try again.")
+    setLightbox(null)
+    router.refresh()
+  }
 
   if (!photos.length) {
     return (
       <div className="empty">
         <span className="empty-icon">▣</span>
-        <p className="empty-text">No memories yet. Add photos to your journal entries.</p>
+        <p className="empty-text">No memories yet. Add photos in the chat, or to a journal entry.</p>
         <Link href="/journal" className="btn btn-outline">Go to Journal</Link>
       </div>
     )
@@ -48,6 +58,7 @@ export default function Gallery({ photos }: { photos: GalleryPhoto[] }) {
                 </Link>
               )}
               <span className={styles.lightboxDate}>{formatDateShort(lightbox.created_at)}</span>
+              <button type="button" className="btn btn-danger" onClick={() => remove(lightbox.id)}>Delete</button>
             </div>
           </div>
         </div>
@@ -57,6 +68,7 @@ export default function Gallery({ photos }: { photos: GalleryPhoto[] }) {
         {photos.map((photo, i) => (
           <div
             key={photo.id}
+            id={photo.id}
             className={styles.item}
             style={{ animationDelay: `${i * 0.04}s` }}
             onClick={() => setLightbox(photo)}

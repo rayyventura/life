@@ -2,6 +2,7 @@ import type { InValue } from "@libsql/client"
 import { today } from "./dates"
 import { db, ensureSchema, getJournalEntryByDate } from "./db"
 import { getPage } from "./pages"
+import { removePhotoFiles } from "./photo-store"
 import { generateId } from "./utils"
 
 export interface Receipt {
@@ -28,6 +29,8 @@ const CHILDREN = {
   achievements: [],
   pages: [],
   ray_i_requests: [],
+  photos: [],
+  files: [],
 } as const satisfies Record<string, ReadonlyArray<readonly [string, string]>>
 type Table = keyof typeof CHILDREN
 
@@ -93,6 +96,8 @@ function hrefFor({ table, key }: Target, row: Row | null): string | undefined {
     case "achievements": return `/achievements#${key.id}`
     case "pages": return row ? `/knowledge/${row.path}` : undefined
     case "ray_i_requests": return `/#${key.id}`
+    case "photos":
+    case "files": return `/gallery#${key.id}`
   }
 }
 
@@ -120,7 +125,21 @@ export async function runWithReceipt(
   const after = target && (await snapshot(userId, target))
   if (!target || same(before, after)) return { result, receipt: null }
 
-  const receipt = { id: generateId(), label: change.label, text: summary(tool, after, details), href: hrefFor(target, after) }
+  return { result, receipt: await saveReceipt(userId, conversationId, change.label, summary(tool, after, details), target, before, after) }
+}
+
+/** The receipt for a row that was just added without a tool. */
+export async function receiptForNew(
+  userId: string, conversationId: string, label: string, text: string, table: Table, id: string
+): Promise<Receipt> {
+  const target = { table, key: { id } }
+  return saveReceipt(userId, conversationId, label, text, target, null, await snapshot(userId, target))
+}
+
+async function saveReceipt(
+  userId: string, conversationId: string, label: string, text: string, target: Target, before: Row | null, after: Row | null
+): Promise<Receipt> {
+  const receipt = { id: generateId(), label, text, href: hrefFor(target, after) }
   await db.execute({
     sql: `INSERT INTO agent_actions (id, user_id, conversation_id, label, text, target, before_row, after_row, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -129,7 +148,7 @@ export async function runWithReceipt(
       before && JSON.stringify(before), after && JSON.stringify(after), Date.now(),
     ],
   })
-  return { result, receipt }
+  return receipt
 }
 
 export async function undoneActions(userId: string, conversationId: string): Promise<Set<string>> {
@@ -184,5 +203,6 @@ export async function undoAction(userId: string, actionId: string): Promise<Undo
           args: columns.map((c) => before[c]),
         }
   await db.batch([restore, { sql: `UPDATE agent_actions SET undone = 1 WHERE id = ?`, args: [actionId] }])
+  if (!before && after && (target.table === "photos" || target.table === "files")) await removePhotoFiles([String(after.url)])
   return { ok: true }
 }

@@ -1,22 +1,17 @@
 import { del, get, put } from "@vercel/blob"
 import { randomUUID } from "node:crypto"
+import { PHOTO_EXTENSIONS } from "./file-types"
 
-// SVG is left out on purpose: it can carry scripts.
-const EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/heic": "heic",
-}
-export const MAX_PHOTO_BYTES = 4 * 1024 * 1024
-
-export const isPhotoType = (type: string) => type in EXTENSIONS
+export const isPhotoType = (type: string) => Object.hasOwn(PHOTO_EXTENSIONS, type)
 export const photoStorageReady = () => !!process.env.BLOB_READ_WRITE_TOKEN
 
-export async function storePhoto(userId: string, file: File): Promise<string> {
-  const blob = await put(`life-journal/${userId}/${randomUUID()}.${EXTENSIONS[file.type]}`, file, {
-    access: "private",
-    contentType: file.type,
-  })
+export async function storeFile(userId: string, file: File, { type, extension }: { type: string; extension: string }): Promise<string> {
+  const blob = await put(`life-journal/${userId}/${randomUUID()}.${extension}`, file, { access: "private", contentType: type })
   return blob.url
 }
+
+export const storePhoto = (userId: string, file: File) =>
+  storeFile(userId, file, { type: file.type, extension: PHOTO_EXTENSIONS[file.type] })
 
 export function readPhoto(url: string) {
   // Photos from before private storage keep working.

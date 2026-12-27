@@ -210,6 +210,22 @@ const FEATURE_SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_agent_actions_conversation ON agent_actions(user_id, conversation_id)`,
+  // Files added in the chat. Documents stay here, and photos move to the photos table once filed. Times are in milliseconds.
+  `CREATE TABLE IF NOT EXISTS files (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    text TEXT,
+    filed INTEGER NOT NULL DEFAULT 0,
+    filed_text TEXT,
+    filed_href TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, filed, created_at)`,
   // Jobs for Ray-I, collected by scripts/ray-i-bridge.mjs. Times are in milliseconds.
   `CREATE TABLE IF NOT EXISTS ray_i_requests (
     id TEXT PRIMARY KEY,
