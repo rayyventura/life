@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 import styles from "./GoalsBoard.module.css"
 import { categoryColor, categoryLabel, formatDate } from "@/lib/utils"
 import type { Goal, Milestone } from "@/lib/db"
@@ -133,6 +133,11 @@ function GoalCard({ goal, onUpdate, onDelete }: {
   const done = milestones.filter((m) => m.done).length
   const pct = milestones.length ? Math.round((done / milestones.length) * 100) : 0
 
+  // A link from the chat opens the goal it points to.
+  useEffect(() => {
+    if (window.location.hash === `#${goal.id}`) setExpanded(true)
+  }, [goal.id])
+
   const toggleMilestone = (id: string, current: number) => {
     const next = !current
     setMilestones((ms) => ms.map((m) => m.id === id ? { ...m, done: next ? 1 : 0 } : m))
@@ -165,7 +170,7 @@ function GoalCard({ goal, onUpdate, onDelete }: {
           onSave={(g) => { onUpdate(g); setEditing(false) }}
         />
       )}
-      <div className={styles.card} data-status={goal.status}>
+      <div id={goal.id} className={styles.card} data-status={goal.status}>
         <div className={styles.cardHeader}>
           <span className="badge" style={{ color, borderColor: color + "44", background: color + "11" }}>
             {categoryLabel(goal.category).replace("Personal ", "")}

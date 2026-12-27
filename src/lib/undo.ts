@@ -8,6 +8,8 @@ export interface Receipt {
   id: string
   label: string
   text: string
+  /** Where it can be seen in life. */
+  href?: string
 }
 
 type Args = Record<string, unknown>
@@ -78,6 +80,22 @@ async function snapshot(userId: string, target: Target): Promise<Row | null> {
 
 const same = (a: Row | null, b: Row | null) => JSON.stringify(a) === JSON.stringify(b)
 
+/** The page a row is shown on. Lists mark each row with its id, so the browser can jump to it. */
+function hrefFor({ table, key }: Target, row: Row | null): string | undefined {
+  switch (table) {
+    case "goals": return `/goals#${key.id}`
+    case "milestones": return row ? `/goals#${row.goal_id}` : undefined
+    case "journal_entries": return row ? `/journal/${row.date}` : undefined
+    case "relationship_entries": return `/insights#${key.id}`
+    case "habits": return `/habits#${key.id}`
+    case "habit_logs": return `/habits#${key.habit_id}`
+    case "learning_items": return `/learning#${key.id}`
+    case "achievements": return `/achievements#${key.id}`
+    case "pages": return row ? `/knowledge/${row.path}` : undefined
+    case "ray_i_requests": return `/#${key.id}`
+  }
+}
+
 function summary(tool: string, row: Row | null, result: Args): string {
   if (tool === "write_journal") return String(row?.title ?? row?.date ?? "")
   if (tool === "log_habit") return `${result.name}, ${result.date}${row ? "" : " (not done)"}`
@@ -102,7 +120,7 @@ export async function runWithReceipt(
   const after = target && (await snapshot(userId, target))
   if (!target || same(before, after)) return { result, receipt: null }
 
-  const receipt = { id: generateId(), label: change.label, text: summary(tool, after, details) }
+  const receipt = { id: generateId(), label: change.label, text: summary(tool, after, details), href: hrefFor(target, after) }
   await db.execute({
     sql: `INSERT INTO agent_actions (id, user_id, conversation_id, label, text, target, before_row, after_row, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

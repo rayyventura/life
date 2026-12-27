@@ -1,5 +1,6 @@
 import type Groq from "groq-sdk"
 import { today } from "./dates"
+import { getJournalEntryByDate } from "./db"
 import { ASK_RAY_I, TOOLS, ToolError, type Tool } from "./mcp/tools"
 import { PAGE_SECTIONS } from "./pages"
 import { canUndo, runWithReceipt, type Receipt } from "./undo"
@@ -26,15 +27,15 @@ const IN_PROMPT = ["get_overview", "list_pages", "list_habits"]
 // What changes between messages comes last, because the model's provider caches the part that stays the same.
 async function systemPrompt(userId: string, canAskRayI: boolean): Promise<string> {
   const read = async (name: string) => JSON.stringify(await TOOLS.find((t) => t.name === name)!.run(userId, {}))
-  const [overview, index] = await Promise.all([read("get_overview"), read("list_pages")])
   const date = today()
+  const [overview, index, entry] = await Promise.all([read("get_overview"), read("list_pages"), getJournalEntryByDate(userId, date)])
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })
 
   return `You are life, the user's private life record. They talk to you, mostly by voice, about what they did, what they want, and how they feel. You file it with your tools, so they never fill in forms.
 
 Filing:
 - Split each message into its parts and save each part where it belongs. One message often needs several tools: call them together.
-- What happened and how they felt: write_journal, in the first person and close to their own words, with a mood when it is clear.
+- What happened and how they felt: write_journal, in the first person and close to their own words, with a mood when it is clear. Always give a short, specific title made from what they said. If the day has a title already, write one that covers both and set replace_title.
 - An outcome they want: create_goal. A step towards a goal that exists: add_milestone. Something finished: set_milestone_done or update_goal.
 - A habit that is tracked: log_habit. Start a new habit only when they say they want to do something regularly.
 - Books, courses and topics: add_learning or update_learning. Something they are proud of, or that shows their skill: add_achievement.
@@ -58,6 +59,8 @@ Today is ${weekday}, ${date}.
 
 Their records now:
 ${overview}
+
+Today's journal title: ${entry ? JSON.stringify(entry.title || "none yet") : "no entry yet"}
 
 Their knowledge index:
 ${index}`

@@ -58,7 +58,7 @@ export default async function InsightsPage() {
           <h2 className={styles.sectionTitle}>Relationships</h2>
           <div className={styles.timeline}>
             {relationships.map((rel) => (
-              <article key={rel.id} className={`${styles.entry} ${styles.relEntry}`}>
+              <article key={rel.id} id={rel.id} className={`${styles.entry} ${styles.relEntry}`}>
                 <div className={styles.entryMeta}>
                   <span className={styles.entryDate}>{formatDate(rel.date)}</span>
                   <span

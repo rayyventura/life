@@ -215,7 +215,7 @@ export const TOOLS: Tool[] = [
     title: "Write journal",
     description: "Writes to a day's journal entry. Text is added after what is already there, never over it.",
     inputSchema: schema(
-      { body: text("What to write, in the user's voice"), date: DATE, title: text("Title, if the day has none"), mood: oneOf(MOODS), tags: { type: "array", items: { type: "string" } } },
+      { body: text("What to write, in the user's voice"), date: DATE, title: text("Short title made from what the entry says, never the date. Needed when the day has none."), replace_title: { type: "boolean", description: "Use title even if the day has one. Default false" }, mood: oneOf(MOODS), tags: { type: "array", items: { type: "string" } } },
       ["body"]
     ),
     readOnly: false,
@@ -229,9 +229,10 @@ export const TOOLS: Tool[] = [
         throw new ToolError("tags must be a list of at most 20 short words")
       }
       const existing = await getJournalEntryByDate(userId, day)
+      if (!existing?.title && !title) throw new ToolError("title is required: this day has none yet")
       const allTags = Array.from(new Set([...parseTags(existing?.tags ?? null), ...tags]))
       await upsertJournalEntry(userId, day, {
-        title: existing?.title ? undefined : title,
+        title: existing?.title && !bool(args, "replace_title", false) ? undefined : title,
         body: existing?.body ? `${existing.body}\n\n${body}` : body,
         mood,
         tags: allTags.length ? stringifyTags(allTags) : undefined,

@@ -31,7 +31,7 @@ export default async function LearningPage() {
             <h2 className="section-title">{title}</h2>
             <ul className="record-list">
               {group.map((item) => (
-                <li key={item.id} className="card record-row">
+                <li key={item.id} id={item.id} className="card record-row">
                   <div className="record-main">
                     <h3 className="record-title">{item.title}</h3>
                     <p className="hint">{item.kind}{item.completed_on && ` · finished ${formatDate(item.completed_on)}`}</p>

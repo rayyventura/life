@@ -12,7 +12,7 @@ const weekday = (date: string) =>
 function HabitRow({ habit, days }: { habit: Habit; days: string[] }) {
   const { count, unit } = habit.streak
   return (
-    <li className="card record-row">
+    <li id={habit.id} className="card record-row">
       <div className="record-main">
         <h2 className="record-title">{habit.name}</h2>
         <p className="hint">

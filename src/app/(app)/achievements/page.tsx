@@ -19,7 +19,7 @@ export default async function AchievementsPage() {
       {achievements.length ? (
         <ul className="record-list">
           {achievements.map((a) => (
-            <li key={a.id} className="card record-row">
+            <li key={a.id} id={a.id} className="card record-row">
               <div className="record-main">
                 <h2 className="record-title">{a.title}</h2>
                 <p className="hint">{formatDate(a.date)}{a.skills && ` · ${a.skills}`}</p>
