@@ -1,7 +1,9 @@
 import Groq from "groq-sdk"
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
-import { runAgent, type ChatMessage, type Complete } from "@/lib/agent"
+import { runAgent, type Attachment, type ChatMessage, type Complete } from "@/lib/agent"
+import { MAX_FILES } from "@/lib/file-types"
+import { getFile, keepFiles, type StoredFile } from "@/lib/files"
 import { getChatSession, saveChatSession } from "@/lib/db"
 import { canAskRayI } from "@/lib/ray-i"
 import { undoneActions } from "@/lib/undo"
@@ -63,6 +65,7 @@ export async function GET(req: Request) {
   const undone = await undoneActions(session.user.id, id)
   const messages = (JSON.parse(saved.messages) as ChatMessage[]).map((m) => ({
     ...m,
+    attachments: m.attachments?.map(({ id, kind, name }) => ({ id, kind, name })),
     actions: m.actions?.map((a) => ({ ...a, undone: undone.has(a.id) })),
   }))
   return NextResponse.json({ messages })
@@ -73,9 +76,11 @@ export async function POST(req: Request) {
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const userId = session.user.id
 
-  const body = (await req.json().catch(() => null)) as { conversationId?: unknown; text?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { conversationId?: unknown; text?: unknown; files?: unknown } | null
   const text = typeof body?.text === "string" ? body.text.trim() : ""
-  if (!text || text.length > MAX_MESSAGE_LENGTH) {
+  const fileIds = Array.isArray(body?.files) ? Array.from(new Set(body.files.map(String))) : []
+  if (fileIds.length > MAX_FILES) return NextResponse.json({ error: `Add up to ${MAX_FILES} files at a time.` }, { status: 400 })
+  if ((!text && !fileIds.length) || text.length > MAX_MESSAGE_LENGTH) {
     return NextResponse.json({ error: `Send between 1 and ${MAX_MESSAGE_LENGTH} characters.` }, { status: 400 })
   }
 
@@ -85,10 +90,23 @@ export async function POST(req: Request) {
   const earlier = await getChatSession(userId, conversationId)
   const history = earlier ? (JSON.parse(earlier.messages) as ChatMessage[]) : []
 
+  // After a lost reply, the files may already be kept from the first time.
+  const kept = history.flatMap((m) => m.attachments ?? [])
+  const newFiles: StoredFile[] = []
+  const attachments: Attachment[] = []
+  for (const fileId of fileIds) {
+    const earlierFile = kept.find((a) => a.id === fileId)
+    const file = earlierFile ? null : await getFile(userId, fileId)
+    if (file && !file.filed) newFiles.push(file)
+    else if (!earlierFile) return NextResponse.json({ error: "A file is no longer there. Remove it and add it again." }, { status: 400 })
+    const { kind, name, text: words } = (file ?? earlierFile)!
+    attachments.push({ id: fileId, kind, name, text: words })
+  }
+
   let answer: Awaited<ReturnType<typeof runAgent>>
   try {
     answer = await runAgent({
-      userId, conversationId, history, text,
+      userId, conversationId, history, text, attachments,
       undone: await undoneActions(userId, conversationId),
       canAskRayI: canAskRayI(session.user.email),
       complete: groqComplete(),
@@ -101,9 +119,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "AI service unavailable" }, { status: 502 })
   }
 
+  let filesFailed = false
+  try {
+    answer.actions.push(...(await keepFiles(userId, conversationId, newFiles, answer.actions)))
+  } catch (err) {
+    console.error("Failed to keep files:", err)
+    filesFailed = true
+  }
+
   const messages: ChatMessage[] = [
     ...history,
-    { role: "user", content: text },
+    { role: "user", content: text, ...(attachments.length && { attachments }) },
     { role: "assistant", content: answer.reply, actions: answer.actions },
   ]
   const saveFailed = await saveChatSession(userId, conversationId, messages).then(
@@ -113,5 +139,5 @@ export async function POST(req: Request) {
       return true
     }
   )
-  return NextResponse.json({ ...answer, saveFailed })
+  return NextResponse.json({ ...answer, saveFailed, filesFailed })
 }
