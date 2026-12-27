@@ -1,7 +1,7 @@
 import type { NextAuthConfig } from "next-auth"
 
 // These check access themselves: with a password, a registration code or a bearer token.
-const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/api/mcp", "/.well-known/"]
+const PUBLIC_PREFIXES = ["/api/auth/", "/api/oauth/", "/api/mcp", "/api/ray-i", "/.well-known/"]
 
 /** Shared with the middleware, so nothing here may use Node-only code. */
 export const authConfig: NextAuthConfig = {

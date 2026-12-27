@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import {
   startDictation,
   VOICE_UNSUPPORTED,
@@ -8,16 +9,14 @@ import {
   type DictationState,
   type Recognizer,
 } from "@/lib/dictation"
+import type { Receipt } from "@/lib/undo"
+import { LIFE_CHANGED } from "@/lib/utils"
 import styles from "./AIChat.module.css"
 
 interface Message {
   role: "user" | "assistant"
   content: string
-  created?: {
-    journal?: { date: string; title: string }
-    goalNotes?: string[]
-    relationshipEntries?: Array<{ person: string; note: string }>
-  }
+  actions?: Array<Receipt & { undone?: boolean }>
   saveFailed?: boolean
 }
 
@@ -29,9 +28,9 @@ declare global {
 }
 
 const SUBTITLES: Record<DictationState, string> = {
-  idle: "Speak or type — I'll save everything across your journal and goals.",
+  idle: "Tell me what you did, what you want, or how you feel. I'll file it where it belongs.",
   starting: "Allow the microphone if your browser asks…",
-  listening: "Listening… Pause as long as you like, then press stop to check your words.",
+  listening: "Listening… Pause as long as you like. Press send when you're done, or stop to check your words first.",
   stopping: "Finishing your last words…",
 }
 
@@ -42,7 +41,10 @@ export default function AIChat({ userName }: { userName: string }) {
   const [isLoading, setIsLoading] = useState(false)
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const [undoing, setUndoing] = useState<string | null>(null)
 
+  const router = useRouter()
+  const conversationId = useRef<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const dictationRef = useRef<Dictation | null>(null)
   const isListening = voice === "listening"
@@ -54,6 +56,27 @@ export default function AIChat({ userName }: { userName: string }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
   }, [messages, isLoading])
 
+  const showChanges = () => {
+    window.dispatchEvent(new Event(LIFE_CHANGED))
+    router.refresh()
+  }
+
+  const undo = async (id: string) => {
+    setUndoing(id)
+    setNotice(null)
+    try {
+      const res = await fetch(`/api/actions/${id}/undo`, { method: "POST" })
+      const data = await res.json()
+      if (!res.ok) return setNotice({ text: data.error, isError: true })
+      setMessages((all) => all.map((m) => ({ ...m, actions: m.actions?.map((a) => (a.id === id ? { ...a, undone: true } : a)) })))
+      showChanges()
+    } catch {
+      setNotice({ text: "That couldn't be undone. Check your connection and try again.", isError: true })
+    } finally {
+      setUndoing(null)
+    }
+  }
+
   const send = async () => {
     const text = input.trim()
     if (!text || isLoading) return
@@ -64,25 +87,29 @@ export default function AIChat({ userName }: { userName: string }) {
     setNotice(null)
     setIsLoading(true)
     setExpanded(true)
+    conversationId.current ??= crypto.randomUUID()
 
+    let problem = "Your message didn't get a reply, so it's back in the box. Try again, or reload the page if you may have been signed out."
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next.map((m) => ({ role: m.role, content: m.content })) }),
+        body: JSON.stringify({ conversationId: conversationId.current, text }),
       })
-      const data = res.ok && !res.redirected ? await res.json() : null
+      const data = res.redirected ? null : await res.json()
+      if (res.status === 429) problem = `${data.error} Your message is back in the box.`
       if (!data?.reply) throw new Error("No reply")
       setMessages([
         ...next,
-        { role: "assistant", content: data.reply, created: data.created, saveFailed: data.saveFailed },
+        { role: "assistant", content: data.reply, actions: data.actions, saveFailed: data.saveFailed },
       ])
+      if (data.actions.length) showChanges()
     } catch {
       // Put the words back so nothing the user said is lost.
       setMessages(messages)
       setInput(text)
       setNotice({
-        text: "Your message didn't get a reply, so it's back in the box. Try again, or reload the page if you may have been signed out.",
+        text: problem,
         isError: true,
       })
     } finally {
@@ -158,29 +185,29 @@ export default function AIChat({ userName }: { userName: string }) {
               {msg.role === "assistant" && <span className={styles.aiIcon}>✦</span>}
               <div className={styles.msgContent}>
                 <p className={styles.msgText}>{msg.content}</p>
-                {msg.created?.journal && (
-                  <div className={styles.createdCard}>
-                    <span className={styles.createdIcon}>◻</span>
-                    <span>Journal entry saved: <em>{msg.created.journal.title}</em></span>
+                {msg.actions?.map((action) => (
+                  <div key={action.id} className={styles.createdCard} data-undone={!!action.undone}>
+                    <span className={styles.createdText}>{action.label}: <em>{action.text}</em></span>
+                    {action.undone ? (
+                      <span>Undone</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.undoBtn}
+                        onClick={() => undo(action.id)}
+                        disabled={undoing !== null || isLoading}
+                        aria-label={`Undo ${action.label}: ${action.text}`}
+                      >
+                        Undo
+                      </button>
+                    )}
                   </div>
-                )}
+                ))}
                 {msg.saveFailed && (
                   <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
-                    Some of this couldn't be saved. Copy anything important, then try again.
+                    This conversation couldn't be kept, so I won't remember it in the next message. Anything listed above is saved.
                   </p>
                 )}
-                {msg.created?.goalNotes?.map((note, j) => (
-                  <div key={j} className={styles.createdCard}>
-                    <span className={styles.createdIcon}>◎</span>
-                    <span>{note}</span>
-                  </div>
-                ))}
-                {msg.created?.relationshipEntries?.map((rel, j) => (
-                  <div key={j} className={styles.createdCard}>
-                    <span className={styles.createdIcon}>◈</span>
-                    <span>Relationship note — <em>{rel.person}</em>: {rel.note}</span>
-                  </div>
-                ))}
               </div>
             </div>
           ))}
@@ -229,7 +256,7 @@ export default function AIChat({ userName }: { userName: string }) {
 
           <textarea
             className={styles.textarea}
-            placeholder={isListening ? "Listening…" : "Describe your day, a thought, a win, a struggle…"}
+            placeholder={isListening ? "Listening…" : "What's on your mind?"}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKey}
@@ -252,7 +279,8 @@ export default function AIChat({ userName }: { userName: string }) {
           <div className={styles.sessionActions}>
             <button
               className={styles.clearBtn}
-              onClick={() => { setMessages([]); setExpanded(false) }}
+              onClick={() => { conversationId.current = null; setMessages([]); setExpanded(false) }}
+              disabled={isLoading}
             >
               Start new session
             </button>

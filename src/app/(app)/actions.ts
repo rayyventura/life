@@ -1,14 +1,14 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { addDays, isValidDate, today } from "@/lib/dates"
-import {
-  LEARNING_KINDS, LEARNING_STATUSES, createAchievement, createLearningItem, deleteAchievement, deleteLearningItem,
-  updateLearningItem, type LearningKind, type LearningStatus,
-} from "@/lib/growth"
-import { archiveHabit, createHabit, setHabitDone } from "@/lib/habits"
+import { LEARNING_STATUSES, deleteAchievement, deleteLearningItem, updateLearningItem, type LearningStatus } from "@/lib/growth"
+import { archiveHabit, setHabitDone } from "@/lib/habits"
+import { TOOLS, ToolError } from "@/lib/mcp/tools"
 import { revokeConnection } from "@/lib/oauth"
+import { deletePage } from "@/lib/pages"
 
 // Actions can be called directly, so each one checks who is asking and what was sent.
 async function requireUserId(): Promise<string> {
@@ -22,13 +22,48 @@ function field(form: FormData, name: string, max = 500): string {
   return typeof value === "string" ? value.trim().slice(0, max) : ""
 }
 
-export async function addHabit(form: FormData) {
+const MANUAL_TOOLS = [
+  "create_goal", "add_milestone", "create_habit", "add_learning", "add_achievement", "add_relationship_note", "write_page",
+]
+
+/** Saves a form through the same tool the chat uses. Returns what is wrong with it, or null once saved. */
+export async function saveManually(toolName: string, form: FormData): Promise<string | null> {
   const userId = await requireUserId()
-  const name = field(form, "name", 100)
-  const times = Number(field(form, "times_per_week"))
-  if (!name || !Number.isInteger(times) || times < 1 || times > 7) return
-  await createHabit(userId, name, times)
-  revalidatePath("/habits")
+  const tool = MANUAL_TOOLS.includes(toolName) && TOOLS.find((t) => t.name === toolName)
+  if (!tool) return "That can't be saved here."
+
+  const args: Record<string, unknown> = {}
+  form.forEach((value, key) => {
+    if (typeof value === "string" && value.trim() && !key.startsWith("$")) args[key] = value
+  })
+  for (const key of ["times_per_week", "version"]) if (args[key]) args[key] = Number(args[key])
+  if (toolName === "write_page" && !args.path) {
+    const name = field(form, "title").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-|-$/g, "")
+    if (!name) return "Use some letters or numbers in the title."
+    args.path = `${args.section}/${name}`
+    delete args.section
+  }
+
+  try {
+    await tool.run(userId, args)
+  } catch (err) {
+    if (!(err instanceof ToolError)) throw err
+    if (err.message.startsWith("This page exists")) {
+      return args.version
+        ? "This page changed after you opened it. Copy your text, reload, then edit it again."
+        : "A page with this title already exists. Open it from Knowledge to edit it."
+    }
+    return err.message
+  }
+  revalidatePath("/", "layout")
+  return null
+}
+
+export async function removePage(form: FormData) {
+  await deletePage(await requireUserId(), field(form, "path"))
+  revalidatePath("/knowledge")
+  redirect("/knowledge")
 }
 
 export async function toggleHabit(form: FormData) {
@@ -45,15 +80,6 @@ export async function removeHabit(form: FormData) {
   revalidatePath("/habits")
 }
 
-export async function addLearning(form: FormData) {
-  const userId = await requireUserId()
-  const title = field(form, "title")
-  const kind = field(form, "kind") as LearningKind
-  if (!title || !LEARNING_KINDS.includes(kind)) return
-  await createLearningItem(userId, { title, kind, status: "planned", notes: field(form, "notes", 10_000) || undefined }, today())
-  revalidatePath("/learning")
-}
-
 export async function moveLearning(form: FormData) {
   const userId = await requireUserId()
   const status = field(form, "status") as LearningStatus
@@ -65,20 +91,6 @@ export async function moveLearning(form: FormData) {
 export async function removeLearning(form: FormData) {
   await deleteLearningItem(await requireUserId(), field(form, "id"))
   revalidatePath("/learning")
-}
-
-export async function addAchievement(form: FormData) {
-  const userId = await requireUserId()
-  const title = field(form, "title")
-  const date = field(form, "date")
-  if (!title || !isValidDate(date)) return
-  await createAchievement(userId, {
-    title, date,
-    story: field(form, "story", 10_000) || undefined,
-    impact: field(form, "impact", 5000) || undefined,
-    skills: field(form, "skills") || undefined,
-  })
-  revalidatePath("/achievements")
 }
 
 export async function removeAchievement(form: FormData) {

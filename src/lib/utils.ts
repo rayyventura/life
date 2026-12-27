@@ -3,6 +3,9 @@ import { randomBytes } from "crypto"
 export const GOAL_CATEGORIES = ["career", "health", "finance", "relationships", "growth", "learning", "creative"] as const
 export const GOAL_STATUSES = ["active", "completed", "paused"] as const
 
+/** Sent on window after something is saved, so figures already on screen are loaded again. */
+export const LIFE_CHANGED = "life:changed"
+
 export function generateId(): string {
   return randomBytes(12).toString("hex")
 }

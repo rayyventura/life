@@ -1,10 +1,8 @@
 import { auth } from "@/auth"
-import AddForm from "@/components/AddForm"
 import SubmitButton from "@/components/SubmitButton"
-import { today } from "@/lib/dates"
 import { getAchievements } from "@/lib/growth"
 import { formatDate } from "@/lib/utils"
-import { addAchievement, removeAchievement } from "../actions"
+import { removeAchievement } from "../actions"
 
 export const metadata = { title: "Achievements — life" }
 
@@ -16,31 +14,8 @@ export default async function AchievementsPage() {
     <div>
       <div className="page-header">
         <h1 className="page-title">Achievements</h1>
-        <p className="page-subtitle">Write it down while you still remember the details.</p>
+        <p className="page-subtitle">Tell life about a win while you still remember the details.</p>
       </div>
-      <AddForm action={addAchievement}>
-        <div className="form-group">
-          <label className="label" htmlFor="title">What you achieved</label>
-          <input className="input" id="title" name="title" maxLength={500} required />
-        </div>
-        <div className="form-group">
-          <label className="label" htmlFor="date">Date</label>
-          <input className="input" id="date" name="date" type="date" defaultValue={today()} style={{ colorScheme: "dark" }} required />
-        </div>
-        <div className="form-group wide">
-          <label className="label" htmlFor="story">The situation and what you did</label>
-          <textarea className="textarea" id="story" name="story" maxLength={10000} />
-        </div>
-        <div className="form-group wide">
-          <label className="label" htmlFor="impact">What changed because of it</label>
-          <textarea className="textarea" id="impact" name="impact" maxLength={5000} />
-        </div>
-        <div className="form-group wide">
-          <label className="label" htmlFor="skills">Skills shown</label>
-          <input className="input" id="skills" name="skills" maxLength={500} />
-        </div>
-        <SubmitButton>Add achievement</SubmitButton>
-      </AddForm>
       {achievements.length ? (
         <ul className="record-list">
           {achievements.map((a) => (
@@ -59,7 +34,7 @@ export default async function AchievementsPage() {
           ))}
         </ul>
       ) : (
-        <div className="empty"><p className="empty-text">Nothing recorded yet.</p></div>
+        <div className="empty"><p className="empty-text">Nothing recorded yet. Tell life about something you're proud of.</p></div>
       )}
     </div>
   )

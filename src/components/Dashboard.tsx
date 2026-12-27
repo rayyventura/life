@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import styles from "./Dashboard.module.css"
-import { formatDateShort, categoryColor, categoryLabel, moodEmoji, relativeTime, parseTags } from "@/lib/utils"
+import { LIFE_CHANGED, formatDateShort, categoryColor, categoryLabel, moodEmoji, relativeTime, parseTags } from "@/lib/utils"
 
 const CATEGORIES = ["career", "health", "finance", "relationships", "growth", "learning", "creative"]
 const MOODS = ["rough", "low", "okay", "good", "amazing"]
@@ -62,10 +62,14 @@ export default function Dashboard({ userName }: { userName: string }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch("/api/stats")
-      .then((r) => r.json())
-      .then(({ stats }) => { setStats(stats); setLoading(false) })
-      .catch(() => setLoading(false))
+    const load = () =>
+      fetch("/api/stats")
+        .then((r) => r.json())
+        .then(({ stats }) => { setStats(stats); setLoading(false) })
+        .catch(() => setLoading(false))
+    load()
+    window.addEventListener(LIFE_CHANGED, load)
+    return () => window.removeEventListener(LIFE_CHANGED, load)
   }, [])
 
   if (loading) {
@@ -111,9 +115,6 @@ export default function Dashboard({ userName }: { userName: string }) {
           <h1 className={styles.greeting}>{getGreeting(userName)}</h1>
           <p className={styles.date}>{today}</p>
         </div>
-        <Link href="/journal" className={`btn btn-gold ${styles.writeBtn}`}>
-          + Write today
-        </Link>
       </header>
 
       {/* Stats strip */}
@@ -159,7 +160,7 @@ export default function Dashboard({ userName }: { userName: string }) {
           {!stats?.recentEntries?.length ? (
             <div className="empty">
               <span className="empty-icon">◻</span>
-              <p className="empty-text">No entries yet. Start writing.</p>
+              <p className="empty-text">No entries yet. Tell life about your day.</p>
             </div>
           ) : (
             <div className={styles.entries}>
@@ -192,7 +193,7 @@ export default function Dashboard({ userName }: { userName: string }) {
           {!stats?.upcomingMilestones?.length ? (
             <div className="empty">
               <span className="empty-icon">◎</span>
-              <p className="empty-text">Add milestones to your goals.</p>
+              <p className="empty-text">Nothing planned yet. Tell life the next step for a goal.</p>
             </div>
           ) : (
             <div className={styles.milestones}>

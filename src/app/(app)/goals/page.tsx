@@ -16,7 +16,7 @@ export default async function GoalsPage() {
         <h1 className="page-title">Goals</h1>
         <p className="page-subtitle">Track what you are building toward.</p>
       </div>
-      <GoalsBoard initialGoals={goalsWithMilestones} />
+      <GoalsBoard key={goalsWithMilestones.map((g) => `${g.id}:${g.milestones.length}`).join()} initialGoals={goalsWithMilestones} />
     </div>
   )
 }
