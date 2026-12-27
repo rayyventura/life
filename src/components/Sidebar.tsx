@@ -10,7 +10,8 @@ interface SidebarProps {
 }
 
 const NAV = [
-  { href: "/", label: "Dashboard", icon: "◈" },
+  { href: "/", label: "Talk", icon: "◈" },
+  { href: "/knowledge", label: "Knowledge", icon: "❖" },
   { href: "/goals", label: "Goals", icon: "◎" },
   { href: "/habits", label: "Habits", icon: "◐" },
   { href: "/journal", label: "Journal", icon: "◻" },

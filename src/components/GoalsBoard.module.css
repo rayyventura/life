@@ -202,12 +202,6 @@
 .milestoneRow:hover .deleteMs { opacity: 1; }
 .deleteMs:hover { color: var(--rose); }
 
-.addMs {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.25rem;
-}
-
 /* Form */
 .formGrid {
   display: grid;

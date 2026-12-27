@@ -145,10 +145,21 @@
   color: var(--sage);
 }
 
-.createdIcon {
-  font-size: 0.75rem;
-  flex-shrink: 0;
+.createdText { flex: 1; overflow-wrap: anywhere; }
+.createdCard[data-undone="true"] { opacity: 0.6; }
+.createdCard[data-undone="true"] .createdText { text-decoration: line-through; }
+
+.undoBtn {
+  background: transparent;
+  border: none;
+  color: var(--bone-muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
+
+.undoBtn:hover:not(:disabled) { color: var(--bone); }
+.undoBtn:disabled { opacity: 0.5; cursor: default; }
 
 /* Thinking dots */
 .thinking {

@@ -4,7 +4,6 @@ import JournalCalendar from "@/components/JournalCalendar"
 import { getJournalEntries } from "@/lib/db"
 import Link from "next/link"
 import { formatDateShort, moodEmoji } from "@/lib/utils"
-import { today as todayDate } from "@/lib/dates"
 import styles from "./journal.module.css"
 
 export default async function JournalPage() {
@@ -16,16 +15,11 @@ export default async function JournalPage() {
     getJournalEntries(userId, { limit: 10 }),
   ])
 
-  const today = todayDate()
-
   return (
     <div>
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
-        <div>
-          <h1 className="page-title">Journal</h1>
-          <p className="page-subtitle">Your daily record of thoughts and moments.</p>
-        </div>
-        <Link href={`/journal/${today}`} className="btn btn-gold">+ Today</Link>
+      <div className="page-header">
+        <h1 className="page-title">Journal</h1>
+        <p className="page-subtitle">Your daily record of thoughts and moments.</p>
       </div>
 
       <div className={styles.layout}>
@@ -38,7 +32,7 @@ export default async function JournalPage() {
           {recentEntries.length === 0 ? (
             <div className="empty">
               <span className="empty-icon">◻</span>
-              <p className="empty-text">Begin your first entry.</p>
+              <p className="empty-text">No entries yet. Tell life about your day.</p>
             </div>
           ) : (
             recentEntries.map((entry) => (

@@ -1,9 +1,8 @@
 import { auth } from "@/auth"
-import AddForm from "@/components/AddForm"
 import SubmitButton from "@/components/SubmitButton"
 import { addDays, today } from "@/lib/dates"
 import { getHabits, type Habit } from "@/lib/habits"
-import { addHabit, removeHabit, toggleHabit } from "../actions"
+import { removeHabit, toggleHabit } from "../actions"
 
 export const metadata = { title: "Habits — life" }
 
@@ -59,24 +58,10 @@ export default async function HabitsPage() {
         <h1 className="page-title">Habits</h1>
         <p className="page-subtitle">Small things, done often.</p>
       </div>
-      <AddForm action={addHabit}>
-        <div className="form-group">
-          <label className="label" htmlFor="name">New habit</label>
-          <input className="input" id="name" name="name" placeholder="Read for 20 minutes" maxLength={100} required />
-        </div>
-        <div className="form-group">
-          <label className="label" htmlFor="times_per_week">How often</label>
-          <select className="input select" id="times_per_week" name="times_per_week" defaultValue="7">
-            <option value="7">Every day</option>
-            {[6, 5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}× a week</option>)}
-          </select>
-        </div>
-        <SubmitButton>Add habit</SubmitButton>
-      </AddForm>
       {habits.length ? (
         <ul className="record-list">{habits.map((h) => <HabitRow key={h.id} habit={h} days={days} />)}</ul>
       ) : (
-        <div className="empty"><p className="empty-text">No habits yet. Start with one.</p></div>
+        <div className="empty"><p className="empty-text">No habits yet. Tell life what you want to do regularly.</p></div>
       )}
     </div>
   )

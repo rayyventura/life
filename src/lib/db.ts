@@ -184,6 +184,44 @@ const FEATURE_SCHEMA = [
     created_at TEXT DEFAULT (datetime('now'))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_achievements_user ON achievements(user_id, date)`,
+  // Knowledge pages. The index is built from their titles and descriptions.
+  `CREATE TABLE IF NOT EXISTS pages (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    path TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    body TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_on TEXT NOT NULL,
+    UNIQUE (user_id, path)
+  )`,
+  // What the chat saved, with the row before and after, so it can be undone.
+  `CREATE TABLE IF NOT EXISTS agent_actions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    text TEXT NOT NULL,
+    target TEXT NOT NULL,
+    before_row TEXT,
+    after_row TEXT,
+    undone INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_agent_actions_conversation ON agent_actions(user_id, conversation_id)`,
+  // Jobs for Ray-I, collected by scripts/ray-i-bridge.mjs. Times are in milliseconds.
+  `CREATE TABLE IF NOT EXISTS ray_i_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    request TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    link TEXT,
+    result TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ray_i_requests_user ON ray_i_requests(user_id, created_at)`,
 ]
 
 // --- Users ---
@@ -533,19 +571,19 @@ export interface ChatSession {
   created_at: string
 }
 
-export async function saveChatSession(
-  userId: string,
-  messages: Array<{ role: string; content: string }>,
-  entriesCreated?: object
-): Promise<ChatSession> {
+export async function getChatSession(userId: string, id: string): Promise<ChatSession | null> {
   await ensureSchema()
-  const id = generateId()
+  const result = await db.execute({ sql: `SELECT * FROM chat_sessions WHERE id = ? AND user_id = ?`, args: [id, userId] })
+  return (result.rows[0] as unknown as ChatSession) ?? null
+}
+
+export async function saveChatSession(userId: string, id: string, messages: object[]): Promise<void> {
+  await ensureSchema()
   await db.execute({
-    sql: `INSERT INTO chat_sessions (id, user_id, messages, entries_created) VALUES (?, ?, ?, ?)`,
-    args: [id, userId, JSON.stringify(messages), entriesCreated ? JSON.stringify(entriesCreated) : null],
+    sql: `INSERT INTO chat_sessions (id, user_id, messages) VALUES (?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET messages = excluded.messages WHERE user_id = excluded.user_id`,
+    args: [id, userId, JSON.stringify(messages)],
   })
-  const result = await db.execute({ sql: `SELECT * FROM chat_sessions WHERE id = ?`, args: [id] })
-  return result.rows[0] as unknown as ChatSession
 }
 
 export async function getChatSessions(userId: string, limit = 30): Promise<ChatSession[]> {

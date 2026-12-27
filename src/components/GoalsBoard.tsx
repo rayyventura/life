@@ -23,24 +23,22 @@ function GoalForm({
 }: {
   onClose: () => void
   onSave: (goal: Goal) => void
-  initial?: Partial<Goal>
+  initial: Goal
 }) {
   const [form, setForm] = useState({
-    title: initial?.title ?? "",
-    description: initial?.description ?? "",
-    category: initial?.category ?? "career",
-    target_date: initial?.target_date ?? "",
-    status: initial?.status ?? "active",
+    title: initial.title,
+    description: initial.description ?? "",
+    category: initial.category,
+    target_date: initial.target_date ?? "",
+    status: initial.status,
   })
   const [saving, setSaving] = useState(false)
 
   const save = async () => {
     if (!form.title.trim()) return
     setSaving(true)
-    const method = initial?.id ? "PATCH" : "POST"
-    const url = initial?.id ? `/api/goals/${initial.id}` : "/api/goals"
-    const res = await fetch(url, {
-      method,
+    const res = await fetch(`/api/goals/${initial.id}`, {
+      method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     })
@@ -53,7 +51,7 @@ function GoalForm({
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-header">
-          <h2 className="modal-title">{initial?.id ? "Edit goal" : "New goal"}</h2>
+          <h2 className="modal-title">Edit goal</h2>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>
         <div className={styles.formGrid}>
@@ -98,20 +96,18 @@ function GoalForm({
               style={{ colorScheme: "dark" }}
             />
           </div>
-          {initial?.id && (
-            <div className="form-group">
-              <label className="label">Status</label>
-              <select
-                className="select input"
-                value={form.status}
-                onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="form-group">
+            <label className="label">Status</label>
+            <select
+              className="select input"
+              value={form.status}
+              onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className={styles.formActions}>
           <button className="btn btn-outline" onClick={onClose}>Cancel</button>
@@ -132,7 +128,6 @@ function GoalCard({ goal, onUpdate, onDelete }: {
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [milestones, setMilestones] = useState(goal.milestones)
-  const [newMs, setNewMs] = useState("")
   const [, startT] = useTransition()
   const color = categoryColor(goal.category)
   const done = milestones.filter((m) => m.done).length
@@ -148,18 +143,6 @@ function GoalCard({ goal, onUpdate, onDelete }: {
         body: JSON.stringify({ done: next }),
       })
     })
-  }
-
-  const addMilestone = async () => {
-    if (!newMs.trim()) return
-    const res = await fetch(`/api/goals/${goal.id}/milestones`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: newMs.trim(), order_idx: milestones.length }),
-    })
-    const { milestone } = await res.json()
-    setMilestones((ms) => [...ms, milestone])
-    setNewMs("")
   }
 
   const deleteMilestone = async (id: string) => {
@@ -245,17 +228,7 @@ function GoalCard({ goal, onUpdate, onDelete }: {
                 >×</button>
               </div>
             ))}
-            <div className={styles.addMs}>
-              <input
-                className="input"
-                placeholder="Add milestone…"
-                value={newMs}
-                onChange={(e) => setNewMs(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addMilestone()}
-                style={{ fontSize: "0.82rem" }}
-              />
-              <button className="btn btn-outline" onClick={addMilestone} style={{ fontSize: "0.82rem" }}>+</button>
-            </div>
+            {!milestones.length && <p className="hint">No milestones yet. Tell life the next step.</p>}
           </div>
         )}
       </div>
@@ -266,7 +239,6 @@ function GoalCard({ goal, onUpdate, onDelete }: {
 export default function GoalsBoard({ initialGoals }: GoalsBoardProps) {
   const [goals, setGoals] = useState<GoalWithMilestones[]>(initialGoals)
   const [filter, setFilter] = useState("all")
-  const [creating, setCreating] = useState(false)
 
   const filtered = filter === "all" ? goals : goals.filter((g) => g.category === filter)
 
@@ -280,16 +252,6 @@ export default function GoalsBoard({ initialGoals }: GoalsBoardProps) {
 
   return (
     <div className={styles.root}>
-      {creating && (
-        <GoalForm
-          onClose={() => setCreating(false)}
-          onSave={(g) => {
-            setGoals((gs) => [{ ...g, milestones: [] }, ...gs])
-            setCreating(false)
-          }}
-        />
-      )}
-
       <div className={styles.toolbar}>
         <div className={styles.filters}>
           {CATEGORIES.map((cat) => (
@@ -303,14 +265,12 @@ export default function GoalsBoard({ initialGoals }: GoalsBoardProps) {
             </button>
           ))}
         </div>
-        <button className="btn btn-gold" onClick={() => setCreating(true)}>+ New goal</button>
       </div>
 
       {filtered.length === 0 ? (
         <div className="empty">
           <span className="empty-icon">◎</span>
-          <p className="empty-text">No goals here yet.</p>
-          <button className="btn btn-outline" onClick={() => setCreating(true)}>Add your first goal</button>
+          <p className="empty-text">No goals here yet. Tell life what you want to achieve.</p>
         </div>
       ) : (
         <div className={styles.grid}>

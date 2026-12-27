@@ -1,9 +1,8 @@
 import { auth } from "@/auth"
-import AddForm from "@/components/AddForm"
 import SubmitButton from "@/components/SubmitButton"
-import { LEARNING_KINDS, getLearningItems, type LearningStatus } from "@/lib/growth"
+import { getLearningItems, type LearningStatus } from "@/lib/growth"
 import { formatDate } from "@/lib/utils"
-import { addLearning, moveLearning, removeLearning } from "../actions"
+import { moveLearning, removeLearning } from "../actions"
 
 export const metadata = { title: "Learning — life" }
 
@@ -23,24 +22,7 @@ export default async function LearningPage() {
         <h1 className="page-title">Learning</h1>
         <p className="page-subtitle">Books, courses and topics, and what you took from them.</p>
       </div>
-      <AddForm action={addLearning}>
-        <div className="form-group">
-          <label className="label" htmlFor="title">Title</label>
-          <input className="input" id="title" name="title" maxLength={500} required />
-        </div>
-        <div className="form-group">
-          <label className="label" htmlFor="kind">Kind</label>
-          <select className="input select" id="kind" name="kind" defaultValue="book">
-            {LEARNING_KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}
-          </select>
-        </div>
-        <div className="form-group wide">
-          <label className="label" htmlFor="notes">Notes</label>
-          <textarea className="textarea" id="notes" name="notes" maxLength={10000} />
-        </div>
-        <SubmitButton>Add</SubmitButton>
-      </AddForm>
-      {!items.length && <div className="empty"><p className="empty-text">Nothing here yet.</p></div>}
+      {!items.length && <div className="empty"><p className="empty-text">Nothing here yet. Tell life what you're reading or studying.</p></div>}
       {SECTIONS.map(({ status, title, next, action }) => {
         const group = items.filter((i) => i.status === status)
         if (!group.length) return null

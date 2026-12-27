@@ -1,180 +1,102 @@
-import { auth } from "@/auth"
-import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
-import { getGoals, upsertJournalEntry, createMilestone, saveChatSession, getMilestones, createRelationshipEntry } from "@/lib/db"
-import { today as todayDate } from "@/lib/dates"
-import { parseAIReply, type AIReply } from "@/lib/chat-reply"
-import { categoryLabel, stringifyTags } from "@/lib/utils"
+import { NextResponse } from "next/server"
+import { auth } from "@/auth"
+import { runAgent, type ChatMessage, type Complete } from "@/lib/agent"
+import { getChatSession, saveChatSession } from "@/lib/db"
+import { canAskRayI } from "@/lib/ray-i"
+import { undoneActions } from "@/lib/undo"
+import { generateId } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 60
 
-interface ChatMessage { role: "user" | "assistant" | "system"; content: string }
+const MAX_MESSAGE_LENGTH = 20_000
 
-function buildSystemPrompt(goals: Array<{ title: string; category: string; status: string }>, today: string): string {
-  const activeGoals = goals.filter((g) => g.status === "active")
-  const goalList = activeGoals.length
-    ? activeGoals.map((g) => `- ${categoryLabel(g.category)}: "${g.title}"`).join("\n")
-    : "No active goals yet."
+const MAX_WAIT_MS = 10_000
 
-  return `You are a warm, compassionate life journaling companion. The user describes their day, thoughts, experiences, and progress through voice or text.
+const isRateLimit = (err: unknown) => err instanceof Groq.APIError && err.status === 429
 
-Your role:
-1. Respond conversationally — be warm, curious, and supportive. Ask one meaningful follow-up question if helpful.
-2. Extract structured life entries from the FULL conversation so far.
-3. Write journal entries in first person, capturing the user's voice authentically.
-
-Today's date: ${today}
-
-User's active goals:
-${goalList}
-
-ALWAYS respond with valid JSON in this exact shape:
-{
-  "reply": "Your warm, conversational response (2-4 sentences). Ask a follow-up if it helps depth.",
-  "shouldSave": true or false (true when conversation has meaningful content worth preserving),
-  "journal": {
-    "title": "A poetic, personal title for this day",
-    "body": "A rich, reflective journal entry written in first person based on everything shared. 2-5 paragraphs. Capture emotions, specific details, insights.",
-    "mood": "amazing|good|okay|low|rough",
-    "tags": ["tag1", "tag2"]
-  },
-  "goalUpdates": [
-    {
-      "category": "career|health|finance|relationships|growth|learning|creative",
-      "note": "Specific progress note for this goal category"
-    }
-  ],
-  "relationshipNotes": [
-    {
-      "person": "Name of the person mentioned",
-      "note": "A brief, meaningful note about the interaction or relationship dynamic",
-      "sentiment": "positive|neutral|difficult"
-    }
-  ]
+/** How long to wait before a second try, or null when one wouldn't help. */
+function retryDelay(err: unknown): number | null {
+  if (!(err instanceof Groq.APIError)) return null
+  // Groq answers 400 when the model wrote a broken tool call. A second try usually works.
+  if (err.status === 400) return 0
+  const wait = Number(err.headers?.["retry-after"]) * 1000
+  return isRateLimit(err) && wait > 0 && wait <= MAX_WAIT_MS ? wait : null
 }
 
-If shouldSave is false (e.g., user just said "hi"), omit journal, goalUpdates, and relationshipNotes.
-goalUpdates should only include categories actually mentioned in the conversation.
-relationshipNotes should capture any people the user mentions — friends, family, colleagues, partners — and note the interaction, how things are going, or what was shared. Include these even if the user has no active relationships goal.
-The journal body should weave together everything the user has shared — make it worth re-reading years from now.`
+function groqComplete(): Complete {
+  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: 15_000, maxRetries: 0 })
+  const ask: Complete = async (messages, tools) => {
+    const request = {
+      model: "openai/gpt-oss-120b",
+      messages,
+      tools,
+      temperature: 0.3,
+      // Includes the model's own reasoning. Groq's limits are per minute, so both are kept small.
+      max_tokens: 3000,
+      reasoning_effort: "low",
+    }
+    const completion = await groq.chat.completions.create(request)
+    const { content, tool_calls } = completion.choices[0].message
+    return { content, tool_calls }
+  }
+  return async (messages, tools) => {
+    try {
+      return await ask(messages, tools)
+    } catch (err) {
+      const delay = retryDelay(err)
+      if (delay === null) throw err
+      await new Promise((done) => setTimeout(done, delay))
+      return ask(messages, tools)
+    }
+  }
 }
 
 export async function POST(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { messages } = await req.json() as { messages: ChatMessage[] }
-  if (!messages?.length) return NextResponse.json({ error: "messages required" }, { status: 400 })
-
   const userId = session.user.id
-  const today = todayDate()
 
-  const goals = await getGoals(userId)
-  const systemPrompt = buildSystemPrompt(goals, today)
+  const body = (await req.json().catch(() => null)) as { conversationId?: unknown; text?: unknown } | null
+  const text = typeof body?.text === "string" ? body.text.trim() : ""
+  if (!text || text.length > MAX_MESSAGE_LENGTH) {
+    return NextResponse.json({ error: `Send between 1 and ${MAX_MESSAGE_LENGTH} characters.` }, { status: 400 })
+  }
 
-  // Call Groq
-  let aiData: AIReply
+  // The browser picks the id, so a message sent again after a lost reply still finds what was saved the first time.
+  const id = body?.conversationId
+  const conversationId = typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) ? id : generateId()
+  const earlier = await getChatSession(userId, conversationId)
+  const history = earlier ? (JSON.parse(earlier.messages) as ChatMessage[]) : []
+
+  let answer: Awaited<ReturnType<typeof runAgent>>
   try {
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY })
-    const completion = await groq.chat.completions.create({
-      model: "openai/gpt-oss-120b",
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...messages.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
-      ],
-      response_format: { type: "json_object" },
-      temperature: 0.8,
-      // Includes the model's own reasoning, so a low limit can cut the JSON short.
-      max_tokens: 8192,
+    answer = await runAgent({
+      userId, conversationId, history, text,
+      undone: await undoneActions(userId, conversationId),
+      canAskRayI: canAskRayI(session.user.email),
+      complete: groqComplete(),
     })
-
-    aiData = parseAIReply(completion.choices[0]?.message?.content)
   } catch (err) {
-    console.error("Groq error:", err)
+    console.error("Chat failed:", err)
+    if (isRateLimit(err)) {
+      return NextResponse.json({ error: "The AI has reached its usage limit for now. Wait a minute, then send again." }, { status: 429 })
+    }
     return NextResponse.json({ error: "AI service unavailable" }, { status: 502 })
   }
 
-  const created: {
-    journal?: { date: string; title: string }
-    goalNotes: string[]
-    relationshipEntries: Array<{ person: string; note: string }>
-  } = {
-    goalNotes: [],
-    relationshipEntries: [],
-  }
-
-  let saveFailed = false
-
-  // Auto-create entries if AI says we have enough
-  if (aiData.shouldSave) {
-    // Save journal entry
-    if (aiData.journal) {
-      try {
-        await upsertJournalEntry(userId, today, {
-          title: aiData.journal.title,
-          body: aiData.journal.body,
-          mood: aiData.journal.mood,
-          tags: stringifyTags(aiData.journal.tags ?? []),
-        })
-        created.journal = { date: today, title: aiData.journal.title }
-      } catch (e) {
-        console.error("Failed to save journal:", e)
-        saveFailed = true
-      }
+  const messages: ChatMessage[] = [
+    ...history,
+    { role: "user", content: text },
+    { role: "assistant", content: answer.reply, actions: answer.actions },
+  ]
+  const saveFailed = await saveChatSession(userId, conversationId, messages).then(
+    () => false,
+    (err) => {
+      console.error("Failed to save conversation:", err)
+      return true
     }
-
-    // Save goal notes as milestones
-    if (aiData.goalUpdates?.length) {
-      for (const update of aiData.goalUpdates) {
-        const matchingGoal = goals.find((g) => g.category === update.category && g.status === "active")
-        if (matchingGoal) {
-          try {
-            const existingMs = await getMilestones(userId, matchingGoal.id)
-            await createMilestone(matchingGoal.id, userId, {
-              title: `📝 ${today}: ${update.note}`,
-              order_idx: existingMs.length,
-            })
-            created.goalNotes.push(`${categoryLabel(update.category)}: ${update.note}`)
-          } catch (e) {
-            console.error("Failed to save goal note:", e)
-            saveFailed = true
-          }
-        }
-      }
-    }
-
-    // Save relationship notes
-    if (aiData.relationshipNotes?.length) {
-      for (const rel of aiData.relationshipNotes) {
-        try {
-          await createRelationshipEntry(userId, {
-            date: today,
-            person: rel.person,
-            note: rel.note,
-            sentiment: rel.sentiment,
-            source: "chat",
-          })
-          created.relationshipEntries.push({ person: rel.person, note: rel.note })
-        } catch (e) {
-          console.error("Failed to save relationship entry:", e)
-          saveFailed = true
-        }
-      }
-    }
-
-    // Persist chat session
-    try {
-      await saveChatSession(userId, messages, created)
-    } catch (e) {
-      console.error("Failed to save session:", e)
-      saveFailed = true
-    }
-  }
-
-  return NextResponse.json({
-    reply: aiData.reply,
-    created,
-    saveFailed,
-    shouldSave: aiData.shouldSave,
-  })
+  )
+  return NextResponse.json({ ...answer, saveFailed })
 }

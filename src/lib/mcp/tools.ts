@@ -7,6 +7,8 @@ import {
   LEARNING_KINDS, LEARNING_STATUSES, createAchievement, createLearningItem, getAchievements, getLearningItems, updateLearningItem,
 } from "@/lib/growth"
 import { createHabit, getHabits, setHabitDone } from "@/lib/habits"
+import { MAX_PAGE_LENGTH, PAGE_SECTIONS, getPage, isPagePath, listPages, searchPages, writePage } from "@/lib/pages"
+import { createRayIRequest, finishRayIRequest, listRayIRequests } from "@/lib/ray-i"
 import { GOAL_CATEGORIES, GOAL_STATUSES, parseTags, stringifyTags } from "@/lib/utils"
 
 /** A problem the model should read and fix, such as a missing field. */
@@ -76,6 +78,14 @@ function bool(args: Args, key: string, fallback: boolean): boolean {
   return v
 }
 
+function pagePath(args: Args): string {
+  const path = need(args, "path", 100)
+  if (!isPagePath(path)) {
+    throw new ToolError(`path must be a section and a short lowercase name, like people/ana. Sections: ${PAGE_SECTIONS.join(", ")}`)
+  }
+  return path
+}
+
 async function goalViews(userId: string, status?: string) {
   const goals = (await getGoals(userId)).filter((g) => !status || g.status === status)
   return Promise.all(
@@ -106,10 +116,14 @@ export const TOOLS: Tool[] = [
   {
     name: "search",
     title: "Search",
-    description: "Finds journal entries and goals containing the given words.",
+    description: "Finds journal entries, goals and knowledge pages containing the given words.",
     inputSchema: schema({ query: text("Words to look for") }, ["query"]),
     readOnly: true,
-    run: (userId, args) => search(userId, need(args, "query")),
+    async run(userId, args) {
+      const query = need(args, "query")
+      const [found, pages] = await Promise.all([search(userId, query), searchPages(userId, query)])
+      return { ...found, pages }
+    },
   },
   {
     name: "list_goals",
@@ -286,7 +300,7 @@ export const TOOLS: Tool[] = [
       const id = need(args, "habit_id")
       if (!(await setHabitDone(userId, id, day, bool(args, "done", true)))) throw new ToolError("No habit has that id. Call list_habits.")
       const habit = (await habitViews(userId)).find((h) => h.id === id)
-      return { habit_id: id, date: day, streak: habit?.streak }
+      return { habit_id: id, name: habit?.name, date: day, streak: habit?.streak }
     },
   },
   {
@@ -360,4 +374,84 @@ export const TOOLS: Tool[] = [
       return { id, title }
     },
   },
+  {
+    name: "list_pages",
+    title: "Knowledge index",
+    description: "The index of knowledge pages: what is known about the user, by topic. Read it before answering questions about them.",
+    inputSchema: schema(),
+    readOnly: true,
+    run: async (userId) => ({ sections: PAGE_SECTIONS, pages: await listPages(userId) }),
+  },
+  {
+    name: "read_page",
+    title: "Read page",
+    description: "Returns a knowledge page and its version, which write_page needs.",
+    inputSchema: schema({ path: text("From the index, like people/ana") }, ["path"]),
+    readOnly: true,
+    async run(userId, args) {
+      const page = await getPage(userId, pagePath(args))
+      if (!page) throw new ToolError("No page has that path. Call list_pages.")
+      const { id: _, ...view } = page
+      return view
+    },
+  },
+  {
+    name: "write_page",
+    title: "Write page",
+    description:
+      "Creates a knowledge page, or replaces one. To change a page, read it first, then send the whole page as it should now read, with its version. Keep what is still true.",
+    inputSchema: schema(
+      {
+        path: text(`Section and short name, like people/ana. Sections: ${PAGE_SECTIONS.join(", ")}`),
+        title: text("Title"),
+        description: text("One sentence saying what the page covers, for the index"),
+        body: text("The page: ## headings, - lists and [[section/name]] links to other pages"),
+        version: { type: "integer", minimum: 1, description: "From read_page. Leave out for a new page." },
+      },
+      ["path", "title", "description", "body"]
+    ),
+    readOnly: false,
+    async run(userId, args) {
+      const path = pagePath(args)
+      const version = args.version === undefined || args.version === null ? undefined : int(args, "version", 1, 1_000_000, 1)
+      const page = {
+        path, version, title: need(args, "title", 200), description: need(args, "description", 300), body: need(args, "body", MAX_PAGE_LENGTH),
+      }
+      if (!(await writePage(userId, page, today()))) {
+        throw new ToolError("This page exists in another version, or the version you gave has no page. Call read_page, then send the whole page again.")
+      }
+      return { path, title: page.title }
+    },
+  },
+  {
+    name: "list_ray_i_requests",
+    title: "List Ray-I jobs",
+    description: "Lists jobs sent from life to Ray-I, the user's engineering assistant, newest first, with their results.",
+    inputSchema: schema(),
+    readOnly: true,
+    run: async (userId) => ({ requests: await listRayIRequests(userId) }),
+  },
+  {
+    name: "finish_ray_i_request",
+    title: "Finish Ray-I job",
+    description: "For Ray-I only: marks a job from life done and shows the user its result.",
+    inputSchema: schema({ request_id: text("Request id"), result: text("The outcome in a few plain sentences, with any PR link") }, ["request_id", "result"]),
+    readOnly: false,
+    async run(userId, args) {
+      const id = need(args, "request_id")
+      if (!(await finishRayIRequest(userId, id, need(args, "result", 5000)))) throw new ToolError("No started request has that id.")
+      return { id, done: true }
+    },
+  },
 ]
+
+/** Only for the chat inside life. Over MCP, Ray-I could otherwise send jobs to itself. */
+export const ASK_RAY_I: Tool = {
+  name: "ask_ray_i",
+  title: "Ask Ray-I",
+  description:
+    "Sends a job to Ray-I, the user's engineering assistant on their Mac, for work that needs code, files or research. Use it only when the user asks for such work to be done.",
+  inputSchema: schema({ request: text("The whole job, clear without this conversation. Leave out private details it doesn't need.") }, ["request"]),
+  readOnly: false,
+  run: async (userId, args) => ({ id: await createRayIRequest(userId, need(args, "request", 10_000)) }),
+}

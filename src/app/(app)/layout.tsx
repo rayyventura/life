@@ -1,6 +1,8 @@
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
+import ManualEntry from "@/components/ManualEntry"
 import Sidebar from "@/components/Sidebar"
+import { today } from "@/lib/dates"
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
@@ -9,7 +11,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="app-shell">
       <Sidebar user={session.user} />
-      <main className="main-content">{children}</main>
+      <main className="main-content">
+        <ManualEntry today={today()} />
+        {children}
+      </main>
     </div>
   )
 }
